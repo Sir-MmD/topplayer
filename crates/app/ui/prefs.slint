@@ -1,0 +1,158 @@
+import { Look, IconButton, Bar, Row } from "parts.slint";
+
+export struct Pref {
+    key: string, name: string, help: string,
+    // 0 switch, 1 pick, 2 range, 3 text, 4 key
+    kind: int,
+    on: bool, text: string, number: float, min: float, max: float, picks: [string], picked: int
+}
+
+export component Preferences inherits Window {
+    title: "TopPlayer preferences";
+    preferred-width: 1000px;
+    preferred-height: 680px;
+    min-width: 700px;
+    min-height: 420px;
+    background: Look.ground;
+    default-font-family: "Barlow";
+    default-font-size: 15px;
+    in property <[string]> pages;
+    in property <int> page;
+    in property <[Pref]> rows;
+    in property <string> recording;
+    callback pick-page(int);
+    callback search(string);
+    callback change(string, string);
+    callback slide(string, float);
+    callback record(string);
+    callback key(string, bool, bool, bool);
+    callback restore();
+    callback done();
+
+    keys := FocusScope {
+        key-pressed(e) => { if (root.recording == "") { return reject; } root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt); accept }
+        HorizontalLayout {
+            Rectangle {
+                width: 220px;
+                background: Look.panel;
+                VerticalLayout {
+                    padding: 10px;
+                    spacing: 2px;
+                    alignment: start;
+                    Rectangle {
+                        height: 40px;
+                        border-radius: 8px;
+                        background: Look.ground;
+                        find := TextInput { x: 12px; width: parent.width - 24px; color: Look.ink; single-line: true; vertical-alignment: center; accessible-label: "Search settings"; edited => { root.search(self.text); } }
+                        if find.text == "": Text { x: 12px; text: "Search settings"; color: Look.soft; }
+                    }
+                    Rectangle { height: 8px; }
+                    for p[i] in root.pages: Row { height: 38px; name: p; on: i == root.page && find.text == ""; clicked => { find.text = ""; root.pick-page(i); } }
+                }
+            }
+            VerticalLayout {
+                Text { height: 62px; text: "    " + (find.text != "" ? "Results" : root.pages[root.page]); font-size: 26px; font-weight: 600; color: Look.ink; vertical-alignment: center; }
+                area := Flickable {
+                    vertical-stretch: 1;
+                    content-height: root.rows.length * 58px + 10px;
+                    for r[i] in root.rows: Rectangle {
+                        y: i * 58px;
+                        x: 24px;
+                        width: area.width - 48px;
+                        height: 58px;
+                        Rectangle { y: 0; height: 1px; background: Look.hover; }
+                        HorizontalLayout {
+                            spacing: 16px;
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 1;
+                                Text { text: r.name; color: Look.ink; font-weight: 500; overflow: elide; }
+                                if r.help != "": Text { text: r.help; color: Look.soft; font-size: 13px; overflow: elide; }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                if r.kind == 0: Rectangle {
+                                    width: 52px;
+                                    height: 28px;
+                                    border-radius: 8px;
+                                    background: r.on ? Look.coral : #5a5351;
+                                    accessible-role: switch;
+                                    accessible-label: r.name;
+                                    accessible-checked: r.on;
+                                    TouchArea { clicked => { root.change(r.key, r.on ? "no" : "yes"); } }
+                                    Rectangle { x: r.on ? parent.width - 16px : 4px; width: 12px; height: 20px; border-radius: 4px; background: Look.ink; }
+                                }
+                                if r.kind == 1 || r.kind == 4: Rectangle {
+                                    width: 210px;
+                                    height: 38px;
+                                    border-radius: 8px;
+                                    background: root.recording == r.key && r.kind == 4 ? Look.sail : press.has-hover ? Look.line : Look.hover;
+                                    accessible-role: button;
+                                    accessible-label: r.name + ": " + r.text;
+                                    press := TouchArea {
+                                        clicked => { if (r.kind == 4) { keys.focus(); root.record(r.key); } else { list.show(); } }
+                                    }
+                                    Text { x: 12px; width: parent.width - 24px; text: root.recording == r.key && r.kind == 4 ? "Press a key" : r.text; color: root.recording == r.key && r.kind == 4 ? Look.ground : Look.ink; overflow: elide; }
+                                    list := PopupWindow {
+                                        y: parent.height + 4px;
+                                        width: 210px;
+                                        height: min(r.picks.length * 32px + 12px, 332px);
+                                        Rectangle {
+                                            border-radius: 12px;
+                                            border-width: 1px;
+                                            border-color: Look.line;
+                                            background: Look.raised;
+                                            Flickable {
+                                                x: 6px;
+                                                y: 6px;
+                                                width: parent.width - 12px;
+                                                height: parent.height - 12px;
+                                                content-height: r.picks.length * 32px;
+                                                for p[n] in r.picks: Row { y: n * 32px; height: 32px; width: parent.width; name: p; dotted: true; dot: n == r.picked; clicked => { root.change(r.key, "#" + n); } }
+                                            }
+                                        }
+                                    }
+                                }
+                                if r.kind == 2: HorizontalLayout {
+                                    spacing: 12px;
+                                    Bar { width: 200px; height: 28px; min: r.min; max: r.max; value: r.number; label: r.name; moved(v) => { root.slide(r.key, v); } }
+                                    Text { width: 54px; text: r.text; color: Look.ink; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+                                }
+                                if r.kind == 3: Rectangle {
+                                    width: 280px;
+                                    height: 38px;
+                                    border-radius: 8px;
+                                    background: Look.panel;
+                                    border-width: 1px;
+                                    border-color: field.has-focus ? Look.sail : Look.line;
+                                    field := TextInput { x: 12px; width: parent.width - 24px; text: r.text; color: Look.ink; single-line: true; vertical-alignment: center; accessible-label: r.name; accepted => { root.change(r.key, self.text); } changed has-focus => { if (!self.has-focus) { root.change(r.key, self.text); } } }
+                                }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    height: 60px;
+                    background: Look.panel;
+                    HorizontalLayout {
+                        padding: 10px;
+                        padding-left: 20px;
+                        spacing: 10px;
+                        Row { width: 150px; height: 40px; name: "Restore defaults"; clicked => { root.restore(); } }
+                        Text { text: "Changes are saved as you make them"; color: Look.soft; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; horizontal-stretch: 1; }
+                        Rectangle {
+                            width: 90px;
+                            height: 40px;
+                            border-radius: 12px;
+                            background: Look.coral;
+                            accessible-role: button;
+                            accessible-label: "Done";
+                            TouchArea { clicked => { root.done(); } }
+                            Text { text: "Done"; color: Look.ground; font-weight: 600; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -106,3 +106,26 @@ pub fn crop(picture: &Picture, layout: Layout, projection: Projection) -> Pictur
     let rows: Vec<u8> = (y..y + ch).flat_map(|row| source[(row * w + x) * 4..][..cw * 4].iter().copied()).collect();
     Picture::clone_from_slice(&rows, cw as u32, ch as u32)
 }
+
+/// Save a grid of evenly spaced frames as one PNG.
+pub fn contact_sheet(path: &str, out: &std::path::Path, columns: u32, rows: u32) -> Result<(), String> {
+    const GAP: u32 = 8;
+    let (player, video) = load(path).ok_or("this file has no picture to show")?;
+    let length = player.number("duration").filter(|d| *d > 0.0).ok_or("the length is unknown")?;
+    let shape = player.number("video-params/aspect").unwrap_or(1.78).clamp(0.3, 4.0);
+    let (w, h) = (400u32, (400.0 / shape) as u32 & !1);
+    let mut sheet = image::RgbaImage::from_pixel(columns * (w + GAP) + GAP, rows * (h + GAP) + GAP, image::Rgba([33, 31, 31, 255]));
+    let total = columns * rows;
+    for i in 0..total {
+        let at = length * (f64::from(i) + 0.5) / f64::from(total);
+        player.events();
+        player.command(&["seek", &at.to_string(), "absolute+keyframes"]).map_err(|e| e.to_string())?;
+        if !wait(&player, &Event::Restarted) {
+            continue;
+        }
+        let pixels = video.render(w as usize, h as usize).map_err(|e| e.to_string())?;
+        let cell = image::RgbaImage::from_raw(w, h, pixels).ok_or("bad frame")?;
+        image::imageops::replace(&mut sheet, &cell, i64::from(GAP + i % columns * (w + GAP)), i64::from(GAP + i / columns * (h + GAP)));
+    }
+    sheet.save(out).map_err(|e| e.to_string())
+}

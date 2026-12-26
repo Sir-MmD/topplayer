@@ -1,10 +1,12 @@
 import { Look, IconButton, Bar, Row } from "parts.slint";
+import { Preferences, Pref } from "prefs.slint";
+export { Preferences, Pref }
 import "../fonts/Barlow-Regular.ttf";
 import "../fonts/Barlow-Medium.ttf";
 import "../fonts/Barlow-SemiBold.ttf";
 
 export struct PlayItem { name: string, meta: string, current: bool, index: int }
-export struct MenuEntry { name: string, note: string, section: bool, gap: bool }
+export struct MenuEntry { id: string, name: string, note: string, section: bool, gap: bool }
 export struct Choice { name: string, note: string, on: bool }
 export struct Knob { name: string, text: string, min: float, max: float, value: float }
 
@@ -28,12 +30,22 @@ export component Main inherits Window {
     in property <string> time-text: "0:00:00";
     in property <string> duration-text: "0:00:00";
     in property <string> info;
+    in property <bool> shuffled;
+    in property <bool> repeating;
+    in property <[float]> marks;
     in property <float> volume: 100;
     in property <bool> muted;
     in property <[float]> chapters;
     in property <[PlayItem]> items;
     in property <string> notice;
     in property <string> subtitle;
+    in property <string> facts;
+    in-out property <string> prompt;
+    callback prompted(string);
+    callback middle-clicked();
+    callback menu-opened();
+    changed show-menu => { if (root.show-menu) { root.menu-opened(); } }
+    callback double-clicked();
     // How many copies of the subtitle to draw: 0 none, 1 whole view, 2 side by side, 3 stacked.
     in property <int> subtitle-mode;
     in property <float> subtitle-depth;
@@ -164,17 +176,19 @@ export component Main inherits Window {
                             if (e.kind == PointerEventKind.down) {
                                 keys.focus();
                                 if (e.button == PointerEventButton.right) {
-                                    root.menu-x = max(0px, min(self.mouse-x, self.width - 540px));
-                                    root.menu-y = max(0px, min(self.mouse-y, self.height - 550px));
+                                    root.menu-x = max(0px, min(self.mouse-x, self.width - 548px));
+                                    root.menu-y = self.mouse-y;
                                     root.show-menu = true;
+                                } else if (e.button == PointerEventButton.middle) {
+                                    root.middle-clicked();
                                 } else if (e.button == PointerEventButton.left) {
                                     root.look-start(self.mouse-x, self.mouse-y);
                                 }
                             }
                         }
                         moved => { root.look-move(self.mouse-x, self.mouse-y); }
-                        clicked => { if (!root.has-file) { root.action("open"); } else if (root.show-menu) { root.show-menu = false; } else { root.video-clicked(); } }
-                        double-clicked => { root.action("fullscreen"); }
+                        clicked => { if (root.show-menu) { root.show-menu = false; } else if (!root.has-file) { root.action("open"); } else if (root.show-menu) { root.show-menu = false; } else { root.video-clicked(); } }
+                        double-clicked => { root.double-clicked(); }
                         scroll-event(e) => { root.wheel(e.delta-y / 1px, e.modifiers.control); accept }
                     }
                     if root.subtitle != "" && root.subtitle-mode > 0: Rectangle {
@@ -254,39 +268,86 @@ export component Main inherits Window {
                             }
                         }
                     }
+                    if root.facts != "": Rectangle {
+                        x: 16px;
+                        y: root.notice != "" ? 62px : 16px;
+                        width: sheet.preferred-width + 28px;
+                        height: sheet.preferred-height + 20px;
+                        border-radius: 12px;
+                        background: #211f1fd9;
+                        sheet := Text { text: root.facts; color: Look.ink; font-size: 15px; }
+                    }
                     if root.show-menu: Rectangle {
+                        property <length> tall: min(parent.height - 8px, 24px + root.menu.length * 27px);
                         x: root.menu-x;
-                        y: root.menu-y;
-                        width: 530px;
-                        height: 540px;
+                        y: min(root.menu-y, max(0px, parent.height - self.height));
+                        width: 540px;
+                        height: tall;
                         Rectangle {
                             x: 0;
                             y: 0;
-                            width: 250px;
-                            height: left.preferred-height;
+                            width: 240px;
+                            height: parent.tall;
                             border-radius: 14px;
                             background: Look.raised;
-                            left := VerticalLayout {
-                                padding: 6px;
-                                for m in root.menu: VerticalLayout {
-                                    padding-bottom: m.gap ? 8px : 0px;
-                                    Row { name: m.name; note: m.note; on: m.section && m.name == root.section; clicked => { root.action(m.name); } }
+                            clip: true;
+                            Flickable {
+                                x: 6px;
+                                y: 6px;
+                                width: parent.width - 12px;
+                                height: parent.height - 12px;
+                                content-height: left.preferred-height;
+                                left := VerticalLayout {
+                                    for m in root.menu: VerticalLayout {
+                                        padding-bottom: m.gap ? 4px : 0px;
+                                        Row { height: 26px; name: m.name; note: m.note; on: m.section && m.id == root.section; clicked => { root.action(m.id); } }
+                                    }
                                 }
                             }
                         }
                         if root.choices.length > 0: Rectangle {
-                            x: 256px;
+                            x: 246px;
                             y: 0;
-                            width: 270px;
-                            height: min(parent.height, 46px + root.choices.length * 30px);
+                            width: 290px;
+                            height: min(parent.height, 46px + root.choices.length * 27px);
                             border-radius: 14px;
                             background: Look.raised;
+                            TouchArea { }
                             VerticalLayout {
                                 padding: 6px;
                                 Text { height: 32px; text: "  " + root.section; color: Look.sail; font-weight: 600; vertical-alignment: center; }
                                 Flickable {
-                                    content-height: root.choices.length * 30px;
-                                    for c[i] in root.choices: Row { y: i * 30px; width: parent.width; name: c.name; note: c.note; dotted: true; dot: c.on; clicked => { root.choose(i); } }
+                                    content-height: root.choices.length * 27px;
+                                    for c[i] in root.choices: Row { y: i * 27px; height: 26px; width: parent.width; name: c.name; note: c.note; dotted: true; dot: c.on; clicked => { root.choose(i); } }
+                                }
+                            }
+                        }
+                    }
+                    if root.prompt != "": Rectangle {
+                        width: 460px;
+                        height: 116px;
+                        border-radius: 16px;
+                        background: Look.raised;
+                        TouchArea { }
+                        VerticalLayout {
+                            padding: 16px;
+                            spacing: 10px;
+                            Text { text: root.prompt; color: Look.ink; font-size: 17px; font-weight: 600; }
+                            Rectangle {
+                                height: 42px;
+                                border-radius: 8px;
+                                background: Look.ground;
+                                answer := TextInput {
+                                    x: 12px;
+                                    width: parent.width - 24px;
+                                    color: Look.ink;
+                                    font-size: 16px;
+                                    single-line: true;
+                                    vertical-alignment: center;
+                                    accessible-label: root.prompt;
+                                    init => { self.focus(); }
+                                    accepted => { root.prompted(self.text); keys.focus(); }
+                                    key-pressed(e) => { if (e.text == Key.Escape) { root.prompt = ""; keys.focus(); return accept; } reject }
                                 }
                             }
                         }
@@ -305,6 +366,8 @@ export component Main inherits Window {
                         HorizontalLayout {
                             padding-left: 8px;
                             Text { text: "Playlist"; font-size: 16px; font-weight: 600; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                            IconButton { label: "Shuffle"; on: root.shuffled; icon: "M 3 6 L 6 6 L 13 14 L 17 14 M 14.500 11.500 L 17 14 L 14.500 16.500 M 3 14 L 6 14 L 8 11.700 M 11 8.300 L 13 6 L 17 6 M 14.500 3.500 L 17 6 L 14.500 8.500"; clicked => { root.action("shuffle"); } }
+                            IconButton { label: "Repeat"; on: root.repeating; icon: "M 4 10 L 4 6 L 16 6 M 13.500 3.500 L 16 6 L 13.500 8.500 M 16 10 L 16 14 L 4 14 M 6.500 11.500 L 4 14 L 6.500 16.500"; clicked => { root.action("repeat-mode"); } }
                             IconButton { label: "Add files"; icon: "M 10 4 L 10 16 M 4 10 L 16 10"; clicked => { root.action("add"); } }
                         }
                         list := Flickable {
@@ -350,7 +413,7 @@ export component Main inherits Window {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-bottom: 8px;
-                    Bar { height: 32px; max: max(root.duration, 0.1); value: root.position; knots: root.chapters; label: "Position"; moved(v) => { root.seek(v); } hovered(v) => { root.preview(v); } left => { root.preview(-1); } }
+                    Bar { height: 32px; marks: root.marks; max: max(root.duration, 0.1); value: root.position; knots: root.chapters; label: "Position"; moved(v) => { root.seek(v); } hovered(v) => { root.preview(v); } left => { root.preview(-1); } }
                     HorizontalLayout {
                         spacing: 2px;
                         Rectangle {
