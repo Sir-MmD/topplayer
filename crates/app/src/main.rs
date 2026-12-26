@@ -1,3 +1,4 @@
+mod thumbs;
 mod video;
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
@@ -28,6 +29,8 @@ struct State {
     eq: [f32; 10],
     drag: Option<(f32, f32, f32)>,
     notice_until: Option<Instant>,
+    last_mouse: Instant,
+    preview: Option<f64>,
 }
 
 struct App {
@@ -35,6 +38,7 @@ struct App {
     player: Player,
     state: RefCell<State>,
     screen: RefCell<Option<video::Screen>>,
+    thumbs: std::sync::mpsc::Sender<thumbs::Ask>,
     shot: Cell<Option<Instant>>,
     shot_path: Option<PathBuf>,
 }
@@ -221,12 +225,42 @@ impl App {
             s.full_eyes = None;
         }
         self.vr_changed();
+        self.thumbs.send(thumbs::Ask::Open(path)).ok();
         if let Some(ui) = self.ui.upgrade() {
+            ui.set_preview_image(slint::Image::default());
             ui.set_has_file(true);
             let total = self.player.number("duration").unwrap_or(0.0);
             let count = self.player.number("chapter-list/count").unwrap_or(0.0) as usize;
             let marks = (1..count).filter_map(|i| self.player.number(&format!("chapter-list/{i}/time"))).filter(|_| total > 0.0).map(|t| (t / total) as f32);
             ui.set_chapters(model(marks.collect()));
+        }
+    }
+
+    /// The pointer is over the seek bar at `t` seconds, or left it when negative.
+    fn preview(&self, t: f32) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        ui.set_preview_at(t);
+        self.state.borrow_mut().preview = (t >= 0.0).then_some(f64::from(t));
+        if t < 0.0 {
+            return;
+        }
+        let t = f64::from(t);
+        ui.set_preview_time(clock(t).into());
+        let count = self.player.number("chapter-list/count").unwrap_or(0.0) as usize;
+        let chapter = (0..count).rev().find(|i| self.player.number(&format!("chapter-list/{i}/time")).is_some_and(|c| c <= t));
+        ui.set_preview_chapter(chapter.and_then(|i| self.player.get(&format!("chapter-list/{i}/title"))).unwrap_or_default().into());
+        // Links would need a second download, so they only show the time.
+        let local = self.player.get("path").is_some_and(|p| !p.contains("://"));
+        if local && self.source().0 > 0 {
+            self.thumbs.send(thumbs::Ask::At(t)).ok();
+        }
+    }
+
+    fn show_preview(&self, _t: f64, picture: &thumbs::Picture) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let s = self.state.borrow();
+        if s.preview.is_some() {
+            ui.set_preview_image(slint::Image::from_rgba8(thumbs::crop(picture, s.vr.layout, s.vr.projection)));
         }
     }
 
@@ -260,6 +294,8 @@ impl App {
         ui.set_info(if w > 0 { format!("{} {w}x{h}, {decoder}", p.get("video-format").unwrap_or_default().to_uppercase()) } else { String::new() }.into());
         ui.set_subtitle(if ui.get_subtitle_mode() > 0 { p.get("sub-text").unwrap_or_default() } else { String::new() }.into());
         let mut s = self.state.borrow_mut();
+        let away = ui.get_full() && ui.get_playing() && !ui.get_show_menu() && s.last_mouse.elapsed() > Duration::from_secs(2);
+        ui.set_hide_cursor(away);
         if s.notice_until.is_some_and(|t| t < Instant::now()) {
             s.notice_until = None;
             ui.set_notice("".into());
@@ -616,6 +652,42 @@ impl App {
         }
     }
 
+    /// Test input: `move X Y`, `click X Y`, `key K`, `wait`, `menu`, `SECTION=N`, or an action name.
+    /// Negative positions count from the right or bottom edge.
+    fn scripted(self: &Rc<Self>, step: &str) {
+        use slint::platform::{PointerEventButton, WindowEvent};
+        let Some(ui) = self.ui.upgrade() else { return };
+        let words: Vec<&str> = step.split(' ').collect();
+        let place = || {
+            let size = ui.window().size().to_logical(ui.window().scale_factor());
+            let n = |i: usize, full: f32| words.get(i).and_then(|w| w.parse::<f32>().ok()).map_or(0.0, |v| if v < 0.0 { full + v } else { v });
+            slint::LogicalPosition::new(n(1, size.width), n(2, size.height))
+        };
+        match words[0] {
+            "move" => ui.window().dispatch_event(WindowEvent::PointerMoved { position: place() }),
+            "click" => {
+                let (position, button) = (place(), PointerEventButton::Left);
+                ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+                ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+                ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+            }
+            "key" => {
+                let text: SharedString = words.get(1).copied().unwrap_or(" ").into();
+                ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+                ui.window().dispatch_event(WindowEvent::KeyReleased { text });
+            }
+            "wait" => {}
+            "menu" => ui.set_show_menu(true),
+            _ => match step.split_once('=') {
+                Some((section, i)) => {
+                    self.state.borrow_mut().section = section.into();
+                    self.choose(i.parse().unwrap_or(0));
+                }
+                None => self.action(step),
+            },
+        }
+    }
+
     fn look(&self, yaw: f32, pitch: f32) {
         self.state.borrow_mut().vr.camera.turn(yaw, pitch);
         self.vr_changed();
@@ -741,6 +813,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         ("screenshot-directory", &pictures),
         ("screenshot-template", "%F %wH.%wM.%wS.%wT"),
     ])?;
+    if shot_path.is_some() {
+        // Tests never make a sound.
+        player.set("ao", "null")?;
+    }
     for option in &mpv_options {
         let (name, value) = option.split_once('=').unwrap_or((option, "yes"));
         player.set(name, value)?;
@@ -751,9 +827,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Rc::new(App {
         ui: ui.as_weak(),
         player: player.clone(),
-        state: RefCell::new(State { files: Vec::new(), current: None, filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None, notice_until: None }),
+        state: RefCell::new(State { files: Vec::new(), current: None, filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None, notice_until: None, last_mouse: Instant::now(), preview: None }),
         screen: RefCell::new(None),
-        shot: Cell::new(shot_path.is_some().then(|| Instant::now() + Duration::from_millis(2500))),
+        thumbs: thumbs::start(|t, picture| later(move |app| app.show_preview(t, &picture))),
+        shot: Cell::new(None),
         shot_path,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
@@ -767,6 +844,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     on!(on_action, |a, name| a.action(&name));
     on!(on_seek, |a, t| a.run(&["seek", &t.to_string(), "absolute"]));
+    on!(on_preview, |a, t| a.preview(t));
+    on!(on_mouse_active, |a| {
+        a.state.borrow_mut().last_mouse = Instant::now();
+        if let Some(ui) = a.ui.upgrade() {
+            ui.set_hide_cursor(false)
+        }
+    });
     on!(on_set_volume, |a, v| {
         a.set("mute", "no");
         a.set("volume", &v.round().to_string())
@@ -864,17 +948,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     timer.start(slint::TimerMode::Repeated, Duration::from_millis(200), move || {
         a.refresh();
         if a.shot_path.is_some() {
-            if started.elapsed() > Duration::from_millis(1200) {
-                for step in script.drain(..) {
-                    match step.split_once('=') {
-                        Some((section, i)) => {
-                            a.state.borrow_mut().section = section.into();
-                            a.choose(i.parse().unwrap_or(0));
-                        }
-                        None if step == "menu" => a.ui.unwrap().set_show_menu(true),
-                        None => a.action(&step),
-                    }
+            // One scripted step per tick, so the window settles in between like with a real person.
+            if started.elapsed() > Duration::from_millis(1200) && !script.is_empty() {
+                a.scripted(&script.remove(0));
+                if script.is_empty() {
+                    a.shot.set(Some(Instant::now() + Duration::from_millis(900)));
                 }
+            } else if script.is_empty() && a.shot.get().is_none() && started.elapsed() < Duration::from_millis(1600) {
+                a.shot.set(Some(Instant::now() + Duration::from_millis(1300)));
             }
             a.ui.unwrap().window().request_redraw();
         }

@@ -46,6 +46,8 @@ export component Bar inherits Rectangle {
     in property <string> label;
     in property <[float]> knots;
     callback moved(float);
+    callback hovered(float);
+    callback left();
     property <float> part: max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
     accessible-role: slider;
     accessible-label: label;
@@ -84,11 +86,15 @@ export component Bar inherits Rectangle {
         background: Look.sail;
     }
     touch := TouchArea {
-        function go() {
-            root.moved(root.min + (root.max - root.min) * clamp(root.upright ? 1 - self.mouse-y / self.height : self.mouse-x / self.width, 0, 1));
+        pure function at() -> float {
+            root.min + (root.max - root.min) * clamp(root.upright ? 1 - self.mouse-y / self.height : self.mouse-x / self.width, 0, 1)
         }
-        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.go(); } }
-        moved => { self.go(); }
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.moved(self.at()); }
+            if (e.kind == PointerEventKind.move) { root.hovered(self.at()); }
+        }
+        moved => { root.moved(self.at()); }
+        changed has-hover => { if (!self.has-hover) { root.left(); } }
     }
 }
 

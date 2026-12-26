@@ -42,6 +42,14 @@ export component Main inherits Window {
     in-out property <bool> show-menu;
     in-out property <bool> show-adjust;
     in-out property <bool> full;
+    in-out property <bool> bottom-shown;
+    in-out property <bool> top-shown;
+    in-out property <bool> side-shown;
+    in property <bool> hide-cursor;
+    in property <float> preview-at: -1;
+    in property <image> preview-image;
+    in property <string> preview-time;
+    in property <string> preview-chapter;
     in-out property <length> menu-x;
     in-out property <length> menu-y;
     in property <[MenuEntry]> menu;
@@ -59,6 +67,9 @@ export component Main inherits Window {
 
     callback action(string);
     callback seek(float);
+    callback preview(float);
+    callback mouse-active();
+    changed full => { root.bottom-shown = false; root.top-shown = false; root.side-shown = false; }
     callback set-volume(float);
     callback play-item(int);
     callback find(string);
@@ -75,10 +86,15 @@ export component Main inherits Window {
 
     keys := FocusScope {
         key-pressed(e) => { root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt) ? accept : reject }
-        VerticalLayout {
-            if !root.full: Rectangle {
+        Rectangle {
+            Rectangle {
+                z: 3;
+                y: root.full && !root.top-shown ? -40px : 0px;
+                animate y { duration: 140ms; easing: ease-out; }
+                width: parent.width;
                 height: 40px;
                 background: Look.panel;
+                TouchArea { }
                 WindowMoveArea { }
                 HorizontalLayout {
                     TouchArea {
@@ -102,11 +118,12 @@ export component Main inherits Window {
                     IconButton { label: "Close"; icon: "M 5.5 5.5 L 14.5 14.5 M 14.5 5.5 L 5.5 14.5"; clicked => { root.action("quit"); } }
                 }
             }
-            HorizontalLayout {
-                vertical-stretch: 1;
+            Rectangle {
                 video := Rectangle {
-                    horizontal-stretch: 1;
-                    vertical-stretch: 1;
+                    x: 0;
+                    y: root.full ? 0px : 40px;
+                    width: root.full || !root.show-list ? root.width : root.width - 312px;
+                    height: root.full ? root.height : root.height - 126px;
                     clip: true;
                     if !root.has-file: Rectangle {
                         background: Look.ground;
@@ -133,8 +150,17 @@ export component Main inherits Window {
                         }
                     }
                     pad := TouchArea {
-                        mouse-cursor: root.vr && self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                        mouse-cursor: root.hide-cursor ? MouseCursor.none : root.vr && self.pressed ? MouseCursor.grabbing : MouseCursor.default;
                         pointer-event(e) => {
+                            if (e.kind == PointerEventKind.move) {
+                                root.mouse-active();
+                                // Only the picture reports moves, so a bar stays while the pointer is on it.
+                                if (root.full) {
+                                    root.bottom-shown = self.mouse-y > self.height - 100px;
+                                    root.top-shown = self.mouse-y < 48px;
+                                    root.side-shown = self.mouse-x > self.width - 24px && !root.bottom-shown;
+                                }
+                            }
                             if (e.kind == PointerEventKind.down) {
                                 keys.focus();
                                 if (e.button == PointerEventButton.right) {
@@ -180,7 +206,7 @@ export component Main inherits Window {
                     }
                     if root.show-adjust: Rectangle {
                         x: parent.width - self.width - 16px;
-                        y: max(8px, parent.height - self.height - 16px);
+                        y: max(8px, parent.height - self.height - (root.full ? 102px : 16px));
                         width: 420px;
                         height: 420px;
                         border-radius: 16px;
@@ -266,9 +292,13 @@ export component Main inherits Window {
                         }
                     }
                 }
-                if root.show-list && !root.full: Rectangle {
+                if root.full ? root.side-shown : root.show-list: Rectangle {
+                    x: root.width - 312px;
+                    y: root.full ? 0px : 40px;
                     width: 312px;
+                    height: root.full ? root.height : root.height - 126px;
                     background: Look.panel;
+                    TouchArea { }
                     VerticalLayout {
                         padding: 8px;
                         spacing: 6px;
@@ -308,14 +338,19 @@ export component Main inherits Window {
                     }
                 }
             }
-            if !root.full: Rectangle {
+            Rectangle {
+                z: 3;
+                y: root.full && !root.bottom-shown ? root.height : root.height - 86px;
+                animate y { duration: 140ms; easing: ease-out; }
+                width: parent.width;
                 height: 86px;
                 background: Look.panel;
+                TouchArea { }
                 VerticalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-bottom: 8px;
-                    Bar { height: 32px; max: max(root.duration, 0.1); value: root.position; knots: root.chapters; label: "Position"; moved(v) => { root.seek(v); } }
+                    Bar { height: 32px; max: max(root.duration, 0.1); value: root.position; knots: root.chapters; label: "Position"; moved(v) => { root.seek(v); } hovered(v) => { root.preview(v); } left => { root.preview(-1); } }
                     HorizontalLayout {
                         spacing: 2px;
                         Rectangle {
@@ -342,6 +377,30 @@ export component Main inherits Window {
                         IconButton { label: "Playlist"; on: root.show-list; icon: "M 3 5 L 17 5 M 3 10 L 17 10 M 3 15 L 11 15"; clicked => { root.show-list = !root.show-list; } }
                         IconButton { label: "Full screen"; icon: "M 3 7.500 L 3 3 L 7.500 3 M 12.500 3 L 17 3 L 17 7.500 M 17 12.500 L 17 17 L 12.500 17 M 7.500 17 L 3 17 L 3 12.500"; clicked => { root.action("fullscreen"); } }
                     }
+                }
+            }
+            if root.preview-at >= 0 && root.has-file: Rectangle {
+                property <bool> pictured: root.preview-image.width > 0;
+                z: 4;
+                width: pictured ? 232px : 96px;
+                height: pictured ? 8px + 224px * root.preview-image.height / root.preview-image.width + words.preferred-height + 8px : words.preferred-height + 12px;
+                x: clamp(12px + (root.width - 24px) * root.preview-at / max(root.duration, 0.1) - self.width / 2, 8px, root.width - self.width - 8px);
+                y: root.height - 86px - self.height - 6px;
+                border-radius: 10px;
+                background: Look.raised;
+                if pictured: Image {
+                    x: 4px;
+                    y: 4px;
+                    width: 224px;
+                    height: 224px * root.preview-image.height / root.preview-image.width;
+                    source: root.preview-image;
+                }
+                words := VerticalLayout {
+                    y: parent.height - self.preferred-height - 6px;
+                    height: self.preferred-height;
+                    width: parent.width;
+                    Text { text: root.preview-time; color: Look.ink; font-weight: 600; font-size: 15px; horizontal-alignment: center; }
+                    if root.preview-chapter != "": Text { text: root.preview-chapter; color: Look.soft; font-size: 13px; horizontal-alignment: center; overflow: elide; }
                 }
             }
         }

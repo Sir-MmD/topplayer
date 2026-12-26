@@ -33,6 +33,8 @@ pub enum Event {
     FileLoaded,
     /// Playback of a file ended; holds the reason when it failed.
     EndFile(Option<String>),
+    /// A seek finished, or playback of a new file began.
+    Restarted,
     /// An observed property changed.
     Changed(String),
     Shutdown,
@@ -145,6 +147,7 @@ impl Player {
                     return out;
                 }
                 sys::mpv_event_id_MPV_EVENT_FILE_LOADED => Event::FileLoaded,
+                sys::mpv_event_id_MPV_EVENT_PLAYBACK_RESTART => Event::Restarted,
                 sys::mpv_event_id_MPV_EVENT_END_FILE => {
                     let end = unsafe { &*event.data.cast::<sys::mpv_event_end_file>() };
                     let failed = end.reason == sys::mpv_end_file_reason_MPV_END_FILE_REASON_ERROR;
@@ -214,6 +217,52 @@ impl Video {
 }
 
 impl Drop for Video {
+    fn drop(&mut self) {
+        unsafe { sys::mpv_render_context_free(self.raw) }
+    }
+}
+
+/// Draws frames into memory, for thumbnails.
+pub struct SoftVideo {
+    raw: *mut sys::mpv_render_context,
+    _player: Player,
+}
+
+impl SoftVideo {
+    pub fn new(player: &Player) -> Result<Self> {
+        let mut params = [
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE, c"sw".as_ptr().cast_mut().cast()),
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
+        ];
+        let mut raw = null_mut();
+        check(unsafe { sys::mpv_render_context_create(&raw mut raw, player.raw(), params.as_mut_ptr()) })?;
+        Ok(Self { raw, _player: player.clone() })
+    }
+
+    /// The current frame as RGBA rows, `w` by `h` pixels.
+    pub fn render(&self, w: usize, h: usize) -> Result<Vec<u8>> {
+        let mut pixels = vec![0u8; w * h * 4];
+        let mut size: [c_int; 2] = [w as c_int, h as c_int];
+        let mut stride = w * 4;
+        let mut block: c_int = 0;
+        let mut params = [
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_SW_SIZE, size.as_mut_ptr().cast()),
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_SW_FORMAT, c"rgb0".as_ptr().cast_mut().cast()),
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_SW_STRIDE, (&raw mut stride).cast()),
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_SW_POINTER, pixels.as_mut_ptr().cast()),
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, (&raw mut block).cast()),
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
+        ];
+        unsafe {
+            sys::mpv_render_context_update(self.raw);
+            check(sys::mpv_render_context_render(self.raw, params.as_mut_ptr()))?;
+        }
+        pixels.chunks_exact_mut(4).for_each(|p| p[3] = 255);
+        Ok(pixels)
+    }
+}
+
+impl Drop for SoftVideo {
     fn drop(&mut self) {
         unsafe { sys::mpv_render_context_free(self.raw) }
     }
