@@ -1,0 +1,13 @@
+[package]
+name = "topplayer-vr"
+description = "360/180 degree VR projection and stereoscopic 3D output for TopPlayer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+glow.workspace = true
+
+[dev-dependencies]
+khronos-egl = { version = "6", features = ["dynamic"] }
+libloading = "0.8"
