@@ -1,0 +1,9 @@
+[package]
+name = "topplayer-core"
+description = "libmpv playback for TopPlayer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+libmpv2-sys = "4"

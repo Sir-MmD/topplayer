@@ -1,0 +1,120 @@
+export global Look {
+    out property <color> ground: #211f1f;
+    out property <color> panel: #2a2727;
+    out property <color> raised: #322e2e;
+    out property <color> line: #4a4442;
+    out property <color> hover: #3b3635;
+    out property <color> ink: #f1ebe4;
+    out property <color> soft: #b9aea4;
+    out property <color> coral: #f0644a;
+    out property <color> sail: #f3d9b8;
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> filled;
+    callback clicked();
+    width: 40px;
+    height: 40px;
+    border-radius: 8px;
+    background: on || touch.has-hover ? Look.hover : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    Path {
+        width: 20px;
+        height: 20px;
+        viewbox-width: 20;
+        viewbox-height: 20;
+        commands: root.icon;
+        stroke: root.on ? Look.sail : Look.ink;
+        stroke-width: 1.8px;
+        fill: root.filled ? Look.ink : transparent;
+    }
+}
+
+// A track with an upright grip. Used for seeking, volume and every adjustment.
+export component Bar inherits Rectangle {
+    in property <float> min: 0;
+    in property <float> max: 1;
+    in property <float> value;
+    in property <bool> upright;
+    in property <color> fill: Look.coral;
+    in property <string> label;
+    in property <[float]> knots;
+    callback moved(float);
+    property <float> part: max > min ? clamp((value - min) / (max - min), 0, 1) : 0;
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: value;
+    accessible-value-minimum: min;
+    accessible-value-maximum: max;
+    accessible-action-set-value(v) => { root.moved(v.to-float()); }
+
+    track := Rectangle {
+        width: root.upright ? 6px : parent.width;
+        height: root.upright ? parent.height : 6px;
+        border-radius: 3px;
+        background: Look.line;
+        Rectangle {
+            x: 0;
+            y: root.upright ? parent.height * (1 - root.part) : 0px;
+            width: root.upright ? parent.width : parent.width * root.part;
+            height: root.upright ? parent.height * root.part : parent.height;
+            border-radius: 3px;
+            background: root.fill;
+        }
+    }
+    for k in root.knots: Rectangle {
+        x: root.width * k - 3px;
+        width: 6px;
+        height: 12px;
+        border-radius: 3px;
+        background: k <= root.part ? root.fill : #8a7f78;
+    }
+    Rectangle {
+        x: root.upright ? (parent.width - self.width) / 2 : (parent.width - self.width) * root.part;
+        y: root.upright ? (parent.height - self.height) * (1 - root.part) : (parent.height - self.height) / 2;
+        width: root.upright ? 20px : 12px;
+        height: root.upright ? 12px : 20px;
+        border-radius: 4px;
+        background: Look.sail;
+    }
+    touch := TouchArea {
+        function go() {
+            root.moved(root.min + (root.max - root.min) * clamp(root.upright ? 1 - self.mouse-y / self.height : self.mouse-x / self.width, 0, 1));
+        }
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { self.go(); } }
+        moved => { self.go(); }
+    }
+}
+
+export component Row inherits Rectangle {
+    in property <string> name;
+    in property <string> note;
+    in property <bool> on;
+    in property <bool> dot;
+    in property <bool> dotted;
+    callback clicked();
+    height: 30px;
+    border-radius: 8px;
+    background: on ? Look.sail : touch.has-hover ? Look.hover : transparent;
+    accessible-role: button;
+    accessible-label: name;
+    accessible-action-default => { root.clicked(); }
+    touch := TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 10px;
+        if root.dotted: VerticalLayout {
+            alignment: center;
+            Rectangle { width: 8px; height: 14px; border-radius: 4px; background: root.dot ? Look.coral : #5a5351; }
+        }
+        Text { text: root.name; color: root.on ? Look.ground : Look.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: root.note; color: root.on ? Look.ground : Look.soft; vertical-alignment: center; }
+    }
+}

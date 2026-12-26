@@ -1,0 +1,349 @@
+import { Look, IconButton, Bar, Row } from "parts.slint";
+import "../fonts/Barlow-Regular.ttf";
+import "../fonts/Barlow-Medium.ttf";
+import "../fonts/Barlow-SemiBold.ttf";
+
+export struct PlayItem { name: string, meta: string, current: bool, index: int }
+export struct MenuEntry { name: string, note: string, section: bool, gap: bool }
+export struct Choice { name: string, note: string, on: bool }
+export struct Knob { name: string, text: string, min: float, max: float, value: float }
+
+export component Main inherits Window {
+    title: file-title == "" ? "TopPlayer" : file-title + " - TopPlayer";
+    preferred-width: 1280px;
+    preferred-height: 760px;
+    min-width: 640px;
+    min-height: 420px;
+    no-frame: true;
+    resize-border-width: 6px;
+    background: Look.ground;
+    default-font-family: "Barlow";
+    default-font-size: 14px;
+
+    in property <string> file-title;
+    in property <bool> has-file;
+    in property <bool> playing;
+    in property <float> position;
+    in property <float> duration;
+    in property <string> time-text: "0:00:00";
+    in property <string> duration-text: "0:00:00";
+    in property <string> info;
+    in property <float> volume: 100;
+    in property <bool> muted;
+    in property <[float]> chapters;
+    in property <[PlayItem]> items;
+    in property <string> notice;
+    in property <string> subtitle;
+    // How many copies of the subtitle to draw: 0 none, 1 whole view, 2 side by side, 3 stacked.
+    in property <int> subtitle-mode;
+    in property <float> subtitle-depth;
+    in property <bool> vr;
+    in-out property <bool> show-list: true;
+    in-out property <bool> show-menu;
+    in-out property <bool> show-adjust;
+    in-out property <bool> full;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in property <[MenuEntry]> menu;
+    in property <[Choice]> choices;
+    in property <string> section;
+    in property <[string]> tabs;
+    in property <int> tab;
+    in property <[Knob]> knobs;
+    in property <bool> bands;
+
+    out property <length> video-x: video.absolute-position.x;
+    out property <length> video-y: video.absolute-position.y;
+    out property <length> video-w: video.width;
+    out property <length> video-h: video.height;
+
+    callback action(string);
+    callback seek(float);
+    callback set-volume(float);
+    callback play-item(int);
+    callback find(string);
+    callback choose(int);
+    callback pick-tab(int);
+    callback turn-knob(int, float);
+    callback look-start(length, length);
+    callback look-move(length, length);
+    callback video-clicked();
+    callback wheel(float, bool);
+    callback key(string, bool, bool, bool) -> bool;
+
+    public function focus-keys() { keys.focus(); }
+
+    keys := FocusScope {
+        key-pressed(e) => { root.key(e.text, e.modifiers.control, e.modifiers.shift, e.modifiers.alt) ? accept : reject }
+        VerticalLayout {
+            if !root.full: Rectangle {
+                height: 40px;
+                background: Look.panel;
+                WindowMoveArea { }
+                HorizontalLayout {
+                    TouchArea {
+                        width: 128px;
+                        accessible-role: button;
+                        accessible-label: "Open menu";
+                        clicked => { root.menu-x = 8px; root.menu-y = 8px; root.show-menu = !root.show-menu; }
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            spacing: 9px;
+                            VerticalLayout {
+                                alignment: center;
+                                Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; stroke: Look.coral; stroke-width: 2.4px; commands: "M 5 2 L 5 18 M 15 2 L 15 18 M 5 13 C 9 13 11 7 15 7"; }
+                            }
+                            Text { text: "TopPlayer"; font-weight: 600; color: Look.ink; vertical-alignment: center; }
+                        }
+                    }
+                    Text { text: root.file-title; color: #cfc5bb; font-weight: 500; horizontal-alignment: center; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                    IconButton { label: "Minimise"; icon: "M 5 14 L 15 14"; clicked => { root.action("minimise"); } }
+                    IconButton { label: "Maximise"; icon: "M 5 5 L 15 5 L 15 15 L 5 15 Z"; clicked => { root.action("maximise"); } }
+                    IconButton { label: "Close"; icon: "M 5.5 5.5 L 14.5 14.5 M 14.5 5.5 L 5.5 14.5"; clicked => { root.action("quit"); } }
+                }
+            }
+            HorizontalLayout {
+                vertical-stretch: 1;
+                video := Rectangle {
+                    horizontal-stretch: 1;
+                    vertical-stretch: 1;
+                    clip: true;
+                    if !root.has-file: Rectangle {
+                        background: Look.ground;
+                        Path { x: parent.width - 300px; width: 260px; height: parent.height; viewbox-width: 260; viewbox-height: 600; stroke: Look.hover; stroke-width: 26px; commands: "M 60 -40 L 60 640 M 200 -40 L 200 640"; }
+                        Path { x: parent.width - 300px; width: 260px; height: parent.height; viewbox-width: 260; viewbox-height: 600; stroke: Look.coral; stroke-width: 26px; commands: "M 60 420 C 130 420 130 200 200 200"; }
+                        VerticalLayout {
+                            x: 48px;
+                            width: 320px;
+                            alignment: center;
+                            spacing: 18px;
+                            Text { text: "Open something to watch"; font-size: 32px; font-weight: 600; color: Look.ink; wrap: word-wrap; }
+                            HorizontalLayout {
+                                alignment: start;
+                                Rectangle {
+                                    width: 130px;
+                                    height: 44px;
+                                    border-radius: 12px;
+                                    background: Look.coral;
+                                    accessible-role: button;
+                                    accessible-label: "Open files";
+                                    Text { text: "Open files"; color: Look.ground; font-weight: 600; font-size: 15px; }
+                                }
+                            }
+                        }
+                    }
+                    pad := TouchArea {
+                        mouse-cursor: root.vr && self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down) {
+                                keys.focus();
+                                if (e.button == PointerEventButton.right) {
+                                    root.menu-x = max(0px, min(self.mouse-x, self.width - 540px));
+                                    root.menu-y = max(0px, min(self.mouse-y, self.height - 550px));
+                                    root.show-menu = true;
+                                } else if (e.button == PointerEventButton.left) {
+                                    root.look-start(self.mouse-x, self.mouse-y);
+                                }
+                            }
+                        }
+                        moved => { root.look-move(self.mouse-x, self.mouse-y); }
+                        clicked => { if (!root.has-file) { root.action("open"); } else if (root.show-menu) { root.show-menu = false; } else { root.video-clicked(); } }
+                        double-clicked => { root.action("fullscreen"); }
+                        scroll-event(e) => { root.wheel(e.delta-y / 1px, e.modifiers.control); accept }
+                    }
+                    if root.subtitle != "" && root.subtitle-mode > 0: Rectangle {
+                        for eye in (root.subtitle-mode == 1 ? 1 : 2): Text {
+                            property <length> cell-w: root.subtitle-mode == 2 ? parent.width / 2 : parent.width;
+                            property <length> cell-h: root.subtitle-mode == 3 ? parent.height / 2 : parent.height;
+                            x: (root.subtitle-mode == 2 ? eye * cell-w : 0px) + (eye == 0 ? 1 : -1) * root.subtitle-depth * cell-w / 200;
+                            y: (root.subtitle-mode == 3 ? eye * cell-h : 0px) + cell-h - self.height - cell-h * 0.05;
+                            width: cell-w;
+                            text: root.subtitle;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                            font-size: max(14px, cell-h * 0.05);
+                            font-weight: 600;
+                            color: white;
+                            stroke: black;
+                            stroke-width: 3px;
+                            stroke-style: outside;
+                        }
+                    }
+                    if root.notice != "": Rectangle {
+                        x: 16px;
+                        y: 16px;
+                        width: note.preferred-width + 24px;
+                        height: 36px;
+                        border-radius: 8px;
+                        background: #211f1fd9;
+                        note := Text { text: root.notice; color: Look.ink; font-size: 16px; font-weight: 500; }
+                    }
+                    if root.show-adjust: Rectangle {
+                        x: parent.width - self.width - 16px;
+                        y: max(8px, parent.height - self.height - 16px);
+                        width: 420px;
+                        height: 420px;
+                        border-radius: 16px;
+                        background: Look.raised;
+                        TouchArea { }
+                        VerticalLayout {
+                            padding: 12px;
+                            spacing: 10px;
+                            HorizontalLayout {
+                                Text { text: "Quick adjust"; font-size: 17px; font-weight: 600; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                                Row { width: 78px; height: 36px; name: "Reset"; clicked => { root.action("reset-tab"); } }
+                                IconButton { height: 36px; label: "Close panel"; icon: "M 5.5 5.5 L 14.5 14.5 M 14.5 5.5 L 5.5 14.5"; clicked => { root.show-adjust = false; } }
+                            }
+                            HorizontalLayout {
+                                spacing: 4px;
+                                for t[i] in root.tabs: Rectangle {
+                                    height: 36px;
+                                    border-radius: 7px;
+                                    background: i == root.tab ? Look.sail : Look.ground;
+                                    accessible-role: AccessibleRole.tab;
+                                    accessible-label: t;
+                                    TouchArea { clicked => { root.pick-tab(i); } }
+                                    Text { text: t; color: i == root.tab ? Look.ground : Look.ink; font-weight: 500; }
+                                }
+                            }
+                            if root.bands: HorizontalLayout {
+                                vertical-stretch: 1;
+                                for k[i] in root.knobs: VerticalLayout {
+                                    spacing: 6px;
+                                    Text { text: k.text; color: Look.ink; horizontal-alignment: center; }
+                                    Bar { vertical-stretch: 1; upright: true; min: k.min; max: k.max; value: k.value; label: k.name; moved(v) => { root.turn-knob(i, v); } }
+                                    Text { text: k.name; color: Look.soft; horizontal-alignment: center; }
+                                }
+                            }
+                            if !root.bands: VerticalLayout {
+                                vertical-stretch: 1;
+                                alignment: space-around;
+                                for k[i] in root.knobs: VerticalLayout {
+                                    HorizontalLayout {
+                                        Text { text: k.name; color: Look.ink; horizontal-stretch: 1; }
+                                        Text { text: k.text; color: Look.ink; font-weight: 600; }
+                                    }
+                                    Bar { height: 24px; min: k.min; max: k.max; value: k.value; label: k.name; moved(v) => { root.turn-knob(i, v); } }
+                                }
+                            }
+                        }
+                    }
+                    if root.show-menu: Rectangle {
+                        x: root.menu-x;
+                        y: root.menu-y;
+                        width: 530px;
+                        height: 540px;
+                        Rectangle {
+                            x: 0;
+                            y: 0;
+                            width: 250px;
+                            height: left.preferred-height;
+                            border-radius: 14px;
+                            background: Look.raised;
+                            left := VerticalLayout {
+                                padding: 6px;
+                                for m in root.menu: VerticalLayout {
+                                    padding-bottom: m.gap ? 8px : 0px;
+                                    Row { name: m.name; note: m.note; on: m.section && m.name == root.section; clicked => { root.action(m.name); } }
+                                }
+                            }
+                        }
+                        if root.choices.length > 0: Rectangle {
+                            x: 256px;
+                            y: 0;
+                            width: 270px;
+                            height: min(parent.height, 46px + root.choices.length * 30px);
+                            border-radius: 14px;
+                            background: Look.raised;
+                            VerticalLayout {
+                                padding: 6px;
+                                Text { height: 32px; text: "  " + root.section; color: Look.sail; font-weight: 600; vertical-alignment: center; }
+                                Flickable {
+                                    content-height: root.choices.length * 30px;
+                                    for c[i] in root.choices: Row { y: i * 30px; width: parent.width; name: c.name; note: c.note; dotted: true; dot: c.on; clicked => { root.choose(i); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.show-list && !root.full: Rectangle {
+                    width: 312px;
+                    background: Look.panel;
+                    VerticalLayout {
+                        padding: 8px;
+                        spacing: 6px;
+                        HorizontalLayout {
+                            padding-left: 8px;
+                            Text { text: "Playlist"; font-size: 16px; font-weight: 600; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
+                            IconButton { label: "Add files"; icon: "M 10 4 L 10 16 M 4 10 L 16 10"; clicked => { root.action("add"); } }
+                        }
+                        list := Flickable {
+                            vertical-stretch: 1;
+                            content-height: root.items.length * 54px;
+                            for item[i] in root.items: Rectangle {
+                                y: i * 54px;
+                                width: list.width;
+                                height: 52px;
+                                border-radius: 8px;
+                                background: item.current ? Look.sail : area.has-hover ? Look.hover : transparent;
+                                accessible-role: list-item;
+                                accessible-label: item.name;
+                                area := TouchArea { clicked => { root.play-item(item.index); } }
+                                VerticalLayout {
+                                    padding-left: 10px;
+                                    padding-right: 10px;
+                                    alignment: center;
+                                    Text { text: item.name; color: item.current ? Look.ground : Look.ink; font-weight: 500; overflow: elide; }
+                                    Text { text: item.meta; color: item.current ? Look.ground : Look.soft; font-size: 13px; overflow: elide; }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            height: 40px;
+                            border-radius: 8px;
+                            background: Look.ground;
+                            search := TextInput { x: 12px; width: parent.width - 24px; color: Look.ink; font-size: 15px; single-line: true; vertical-alignment: center; accessible-label: "Find in this list"; edited => { root.find(self.text); } }
+                            if search.text == "": Text { x: 12px; text: "Find in this list"; color: Look.soft; font-size: 15px; }
+                        }
+                    }
+                }
+            }
+            if !root.full: Rectangle {
+                height: 86px;
+                background: Look.panel;
+                VerticalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-bottom: 8px;
+                    Bar { height: 32px; max: max(root.duration, 0.1); value: root.position; knots: root.chapters; label: "Position"; moved(v) => { root.seek(v); } }
+                    HorizontalLayout {
+                        spacing: 2px;
+                        Rectangle {
+                            width: 64px;
+                            height: 42px;
+                            border-radius: 14px;
+                            background: Look.coral;
+                            accessible-role: button;
+                            accessible-label: root.playing ? "Pause" : "Play";
+                            TouchArea { clicked => { root.action("play"); } }
+                            Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; fill: Look.ground; commands: root.playing ? "M 4 3 L 8.500 3 L 8.500 17 L 4 17 Z M 11.500 3 L 16 3 L 16 17 L 11.500 17 Z" : "M 5 3 L 17 10 L 5 17 Z"; }
+                        }
+                        IconButton { label: "Previous"; icon: "M 4 4 L 4 16 M 15.500 4.500 L 8 10 L 15.500 15.500 Z"; clicked => { root.action("previous"); } }
+                        IconButton { label: "Next"; icon: "M 16 4 L 16 16 M 4.500 4.500 L 12 10 L 4.500 15.500 Z"; clicked => { root.action("next"); } }
+                        IconButton { label: "Stop"; icon: "M 5 5 L 15 5 L 15 15 L 5 15 Z"; clicked => { root.action("stop"); } }
+                        Text { text: "  " + root.time-text; color: Look.ink; font-size: 18px; font-weight: 600; vertical-alignment: center; }
+                        Text { text: " / " + root.duration-text + "   "; color: Look.soft; font-size: 18px; vertical-alignment: center; }
+                        Text { text: root.info; color: Look.soft; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        IconButton { label: "VR and 3D"; on: root.vr; icon: "M 2 6 L 18 6 L 18 15 L 13 15 L 11 12 L 9 12 L 7 15 L 2 15 Z"; clicked => { root.action("vr-panel"); } }
+                        IconButton { label: "Quick adjust"; on: root.show-adjust; icon: "M 5 3 L 5 8 M 5 12 L 5 17 M 10 3 L 10 12 M 10 16 L 10 17 M 15 3 L 15 5 M 15 9 L 15 17 M 3 10 L 7 10 M 8 14 L 12 14 M 13 7 L 17 7"; clicked => { root.show-adjust = !root.show-adjust; } }
+                        IconButton { label: root.muted ? "Unmute" : "Mute"; icon: root.muted ? "M 3 8 L 3 12 L 6 12 L 10 15.500 L 10 4.500 L 6 8 Z M 13 8 L 17 12 M 17 8 L 13 12" : "M 3 8 L 3 12 L 6 12 L 10 15.500 L 10 4.500 L 6 8 Z M 13 7.500 C 14.300 9 14.300 11 13 12.500 M 15.500 5 C 18.200 8 18.200 12 15.500 15"; clicked => { root.action("mute"); } }
+                        Bar { width: 104px; max: 150; value: root.muted ? 0 : root.volume; fill: Look.sail; label: "Volume"; moved(v) => { root.set-volume(v); } }
+                        Text { width: 44px; text: round(root.volume) + "%"; color: #cfc5bb; horizontal-alignment: right; vertical-alignment: center; }
+                        IconButton { label: "Playlist"; on: root.show-list; icon: "M 3 5 L 17 5 M 3 10 L 17 10 M 3 15 L 11 15"; clicked => { root.show-list = !root.show-list; } }
+                        IconButton { label: "Full screen"; icon: "M 3 7.500 L 3 3 L 7.500 3 M 12.500 3 L 17 3 L 17 7.500 M 17 12.500 L 17 17 L 12.500 17 M 7.500 17 L 3 17 L 3 12.500"; clicked => { root.action("fullscreen"); } }
+                    }
+                }
+            }
+        }
+    }
+}

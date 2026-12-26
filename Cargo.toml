@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/vr"]
+members = ["crates/vr", "crates/core", "crates/app"]
 
 [workspace.package]
 version = "0.1.0"
@@ -10,3 +10,4 @@ license = "GPL-3.0-only"
 [workspace.dependencies]
 glow = "0.16"
 topplayer-vr = { path = "crates/vr" }
+topplayer-core = { path = "crates/core" }
