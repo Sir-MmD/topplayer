@@ -65,7 +65,7 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 - [x] Linux on x86-64, as a package or as one file
 - [~] Linux on ARM64, as one file: tested in an emulator, not on a real machine
 - [~] Windows on x86-64 and ARM64, as one file: x86-64 tested in Wine, not on real Windows, and there without online search, translation, network folders, hardware decoding and a headset; ARM64 only built. Without HDR output, audio CDs and TV cards
-- [ ] macOS on Apple and Intel processors: the code is ready and checked, the build waits for Apple's SDK. Without VR headset, HDR output, audio CDs and TV cards, which need Linux or Windows
+- [~] macOS 11 or newer on Apple and Intel processors, as an app: built, never started on a Mac. Without VR headset, HDR output, audio CDs and TV cards
 
 ## Not planned
 - DirectShow filters, Windows renderers, WMP visualizers, NVIDIA 3D Vision: Windows only

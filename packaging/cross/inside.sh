@@ -23,8 +23,10 @@ else
     runtime=$(ls /xcode/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/clang/*/lib/darwin/libclang_rt.osx.a | head -1)
     export MACOSX_DEPLOYMENT_TARGET=11.0 SDKROOT=$sdk
     ln -sf /opt/llvm/bin/lld "$bin/ld64.lld"
-    # The compiler warns about unused linker words when it only compiles.
-    basic="--target=$cpu-apple-macos$MACOSX_DEPLOYMENT_TARGET -isysroot $sdk -Wno-unused-command-line-argument -fuse-ld=lld --ld-path=$bin/ld64.lld"
+    # cmake insists on this one, even though nothing here needs it.
+    ln -sf "$(which llvm-objcopy)" "$bin/install_name_tool"
+    # The linker words are unused when it only compiles, and some builds take that for an error.
+    basic="--target=$cpu-apple-macos$MACOSX_DEPLOYMENT_TARGET -isysroot $sdk --start-no-unused-arguments -fuse-ld=lld --ld-path=$bin/ld64.lld --end-no-unused-arguments"
     tool $host-clang "clang $basic"
     printf '#!/bin/sh\nexec clang++ %s -nostdinc++ -isystem %s/usr/include/c++/v1 "$@"\n' "$basic" "$sdk" > "$bin/$host-clang++"; chmod +x "$bin/$host-clang++"
     CC=$host-clang CXX=$host-clang++
@@ -137,6 +139,8 @@ if [ $system = windows ]; then text=-Ddirectwrite=enabled; else text=-Dcoretext=
 once libass with_meson libass libass.tar.xz -Dfontconfig=disabled $text -Dasm=enabled -Dlibunibreak=disabled -Dtest=disabled
 once dav1d with_meson dav1d dav1d.tar.xz -Denable_tools=false -Denable_tests=false
 once lcms2 with_meson lcms2 lcms2.tar.gz -Dtests=disabled -Dutils=false
+# It uses size_t without asking for it.
+patch_rubberband() { sed -i '0,/^#include/s//#include <stddef.h>\n&/' src/common/mathmisc.h; grep -q stddef.h src/common/mathmisc.h; }
 once rubberband with_meson rubberband rubberband.tar.bz2 -Dfft=builtin -Dresampler=builtin -Dcmdline=disabled -Djni=disabled -Dladspa=disabled -Dlv2=disabled -Dvamp=disabled -Dtests=disabled
 once udfread with_meson udfread udfread.tar.bz2
 # Without ICU, whose tables alone take 28 MB.
@@ -185,7 +189,7 @@ codecs() {
         own="--target-os=darwin --enable-securetransport --enable-videotoolbox --enable-audiotoolbox --enable-avfoundation --enable-coreimage --enable-appkit"
     fi
     ./configure --prefix="$root" --enable-cross-compile --arch=$arch --cc=$CC --cxx=$CXX --objcc=$CC --ar=$AR --ranlib=$RANLIB --nm=$NM --strip=$STRIP --pkg-config="$pc" --pkg-config-flags=--static $own \
-        --extra-cflags="$flags -I$root/include" --extra-ldflags="-L$root/lib" --extra-libs="-liconv -lc++" \
+        --extra-cflags="$flags -I$root/include" --extra-ldflags="-L$root/lib" --extra-libs="-liconv -lc++ ${runtime:-}" \
         --enable-static --disable-shared --disable-debug --disable-doc --disable-ffplay --enable-gpl --enable-version3 --disable-autodetect \
         --enable-iconv --enable-zlib --enable-bzlib --enable-lzma --enable-libxml2 --enable-libdav1d --enable-libaom --enable-libx264 --enable-libmp3lame --enable-libwebp --enable-libzimg \
         --enable-libass --enable-libfreetype --enable-libharfbuzz --enable-libfribidi --enable-libbluray \
@@ -213,9 +217,24 @@ if [ $system = windows ]; then
 else
     own="-Dcoreaudio=enabled -Davfoundation=enabled -Dcocoa=enabled -Dgl-cocoa=enabled -Dvideotoolbox-gl=enabled -Dswift-build=disabled"
 fi
+# mpv's own way to find the SDK only works on a Mac.
+if [ $system = macos ]; then export MACOS_SDK=$sdk MACOS_SDK_VERSION=$(basename "$(realpath "$sdk")" | grep -oE '[0-9]+(\.[0-9]+)*'); fi
 # One of its filters uses this file, which it only builds together with its own Direct3D output.
 patch_mpv() {
-    [ $system = macos ] && return
+    if [ $system = macos ]; then
+        # It looks for a static iconv only. On a Mac that library is part of the system.
+        sed -i "s/^iconv = dependency('iconv'.*/iconv = declare_dependency(link_args: '-liconv')/" meson.build
+        grep -q "^iconv = declare_dependency" meson.build
+        # The SDK has this function, but Macs older than macOS 27 do not.
+        sed -i "s/^features += {'pipe2': .*/features += {'pipe2': false and cc.has_function('pipe2',/" meson.build
+        grep -q "'pipe2': false" meson.build
+        # Its clipboard, media keys and menu are written in Swift, which is not here. The player has
+        # its own.
+        sed -i "/'osdep\/mac\/app_bridge.m',/ s/,$/)/; /'player\/clipboard\/clipboard-mac.m')/d" meson.build
+        sed -i '/^#if HAVE_COCOA$/ s/$/ \&\& HAVE_SWIFT/' player/clipboard/clipboard.c player/main.c input/input.c
+        grep -q "app_bridge.m')$" meson.build
+        return
+    fi
     sed -i "s|'video/filter/vf_d3d11vpp.c'|'video/filter/vf_d3d11vpp.c', 'video/out/gpu/d3d11_helpers.c'|" meson.build
     grep -q "vf_d3d11vpp.c', 'video/out/gpu/d3d11_helpers.c'" meson.build
 }
@@ -238,9 +257,13 @@ if [ $system = windows ]; then
     # Nothing but Windows' own libraries may stay outside.
     export RUSTFLAGS="$RUSTFLAGS -C target-feature=+crt-static -C link-arg=-static" TOPPLAYER_LINK="$build/resources.o -Wl,-Bstatic $every -lc++ -lwinpthread -lunwind"
 else
-    export RUSTFLAGS="$RUSTFLAGS -C link-arg=-Wl,-dead_strip" TOPPLAYER_LINK="$every -lc++ $runtime"
+    export RUSTFLAGS="$RUSTFLAGS -C link-arg=-Wl,-dead_strip" TOPPLAYER_LINK="${every//-lstdc++/} -framework MediaPlayer -framework IOSurface -lc++ $runtime"
 fi
 cd /repo
+# cargo does not notice when one of the libraries is new.
+if [ -n "$(find "$stamps" -newer "$CARGO_TARGET_DIR/$target/release/topplayer$([ $system = windows ] && echo .exe)" -type f 2>/dev/null)" ]; then
+    cargo clean --release --target $target -p topplayer
+fi
 cargo build --locked --release --target $target -p topplayer
 cargo test --locked --release --target $target -p topplayer --no-run 2>&1 | grep -E "^error" -A9 || true
 
@@ -259,6 +282,15 @@ else
     cp /repo/packaging/icons/topplayer.icns "$app/Contents/Resources/"
     sed "s/@VERSION@/$version/g" /repo/packaging/cross/Info.plist > "$app/Contents/Info.plist"
     printf 'APPL????' > "$app/Contents/PkgInfo"
+    # Nothing but the Mac's own libraries may stay outside, and no function that older ones lack.
+    if llvm-objdump --macho --dylibs-used $done_dir/topplayer | tail -n +2 | grep -vE '^\s*(/System/Library/Frameworks/|/usr/lib/)'; then
+        echo "The library above is not part of macOS, and should be inside." >&2
+        exit 1
+    fi
+    if llvm-nm -m -u $done_dir/topplayer | grep 'weak external .*(from libSystem)'; then
+        echo "The function above is missing in macOS $MACOSX_DEPLOYMENT_TARGET." >&2
+        exit 1
+    fi
     # Macs refuse programs without any signature. This one names nobody.
     rcodesign sign "$app"
     rm -f $out/$name.zip; (cd $build && zip -qry $out/$name.zip TopPlayer.app)

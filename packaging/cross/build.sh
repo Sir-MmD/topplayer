@@ -15,7 +15,7 @@ case $system in
     windows) ;;
     macos)
         xcode=${XTL_XCODE_APP:-}
-        if [ -z "$xcode" ]; then xcode=$(find "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/.xtool" "$HOME/.swiftpm" -maxdepth 6 -name 'Xcode*.app' 2>/dev/null | head -1); fi
+        if [ -z "$xcode" ]; then xcode=$(find "${XDG_CONFIG_HOME:-$HOME/.config}" "${XDG_DATA_HOME:-$HOME/.local/share}" "$HOME/.xtool" "$HOME/.swiftpm" -maxdepth 6 -name 'Xcode*.app' 2>/dev/null | head -1 || true); fi
         if [ ! -d "$xcode/Contents/Developer" ]; then
             echo "Xcode is missing. Download Xcode.xip from https://developer.apple.com/download/all/?q=Xcode and run: xtool xcode install Xcode.xip" >&2
             exit 1

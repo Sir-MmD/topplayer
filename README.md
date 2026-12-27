@@ -17,7 +17,8 @@ needs podman and nothing else.
 
 **macOS 11 or newer:** `packaging/cross/build.sh macos aarch64` (or `x86_64` for Intel) makes a zip
 with `TopPlayer.app`. Before the first time, download `Xcode.xip` from Apple and run
-`xtool xcode install Xcode.xip`. This build has not been tried yet.
+`xtool xcode install Xcode.xip`. The app builds, but has not been started on a Mac yet. It is not
+signed by a known developer: allow it once in System Settings, Privacy & Security.
 
 Hand out the `licenses.txt` beside each file together with it.
 
