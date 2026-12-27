@@ -183,5 +183,8 @@ $triple-strip -o /work/out/topplayer-$version-linux-$arch $CARGO_TARGET_DIR/$tar
         if [ -f "$f" ]; then printf '\n\n==== %s ====\n\n' "$p"; cat "$f"; else echo "no license text for $p" >&2; fi
     done
 } > /work/out/topplayer-$version-licenses.txt
-ls -l /work/out
-$triple-readelf -d /work/out/topplayer-$version-linux-$arch | grep NEEDED
+# Only the C library may be left outside.
+if $triple-readelf -d /work/out/topplayer-$version-linux-$arch | grep NEEDED | grep -vE '\[(libc|libm|ld-linux[-a-z0-9_]*)\.so'; then
+    echo "The file above needs a library that should be inside." >&2
+    exit 1
+fi

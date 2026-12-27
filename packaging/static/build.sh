@@ -25,3 +25,6 @@ fi
 [ "$(git -C "$work/src/libplacebo" rev-parse HEAD)" = "$placebo" ]
 "$tool" build -q -t topplayer-static -f "$here/Containerfile" "$here" >/dev/null
 "$tool" run --rm -v "$repo:/repo:ro" -v "$work:/work" topplayer-static bash /repo/packaging/static/inside.sh "$arch"
+echo
+echo "Done. The release files:"
+ls -1sh "$work"/out/topplayer-*-linux-"$arch" "$work"/out/topplayer-*-licenses.txt
