@@ -180,11 +180,11 @@ fn outputs() -> Vec<(String, Output)> {
     use AnaglyphStyle::*;
     for (colors, name) in [(RedCyan, "Red/cyan"), (GreenMagenta, "Green/magenta"), (YellowBlue, "Yellow/blue")] {
         for (style, kind) in [(Dubois, "low ghosting"), (Color, "color"), (HalfColor, "half color"), (Gray, "gray")] {
-            out.push((format!("{name}, {kind}"), Output::Anaglyph(colors, style)));
+            out.push((format!("{}, {}", tr(name), tr(kind)), Output::Anaglyph(colors, style)));
         }
     }
-    out.push(("Red/blue, gray".into(), Output::Anaglyph(RedBlue, Gray)));
-    out.push(("Red/green, gray".into(), Output::Anaglyph(RedGreen, Gray)));
+    out.push((format!("{}, {}", tr("Red/blue"), tr("gray")), Output::Anaglyph(RedBlue, Gray)));
+    out.push((format!("{}, {}", tr("Red/green"), tr("gray")), Output::Anaglyph(RedGreen, Gray)));
     out
 }
 
@@ -621,7 +621,7 @@ impl App {
     fn power(&self) {
         let Some((at, what)) = self.state.borrow().power else { return };
         let left = at.saturating_duration_since(Instant::now()).as_secs();
-        self.say(format!("{} in {left} s. Press any key to cancel", if what == "suspend" { "Sleeping" } else { "Shutting down" }));
+        self.say(trf(if what == "suspend" { "Sleeping in {} s. Press any key to cancel" } else { "Shutting down in {} s. Press any key to cancel" }, &[&left.to_string()]));
         if left == 0 {
             self.state.borrow_mut().power = None;
             self.remember();
@@ -1043,9 +1043,9 @@ impl App {
             }
             "repeat-mode" => {
                 let (next, name) = match self.opt("repeat").as_str() {
-                    "off" => ("one", "this file"),
-                    "one" => ("all", "whole playlist"),
-                    _ => ("off", "off"),
+                    "off" => ("one", "This file"),
+                    "one" => ("all", "Whole playlist"),
+                    _ => ("off", "Off"),
                 };
                 self.set_opt("repeat", next);
                 self.say(format!("{}: {}", tr("Repeat"), tr(name)));
@@ -1156,17 +1156,17 @@ impl App {
             }
             "vr-view" => {
                 let (name, next) = match vr.lens {
-                    Lens::Normal => ("little planet", Lens::LittlePlanet),
-                    Lens::LittlePlanet => ("four cameras", Lens::FourCameras),
-                    Lens::FourCameras => ("normal", Lens::Normal),
+                    Lens::Normal => ("Little planet", Lens::LittlePlanet),
+                    Lens::LittlePlanet => ("Four cameras", Lens::FourCameras),
+                    Lens::FourCameras => ("Normal", Lens::Normal),
                 };
                 self.change_vr(Some(format!("{}: {}", tr("VR view"), tr(name))), |v| v.lens = next);
             }
             "stereo" => {
                 let (name, next) = match vr.layout {
-                    Layout::Mono => ("side by side", Layout::SideBySide),
-                    Layout::SideBySide => ("top and bottom", Layout::TopBottom),
-                    Layout::TopBottom => ("off", Layout::Mono),
+                    Layout::Mono => ("Side by side", Layout::SideBySide),
+                    Layout::SideBySide => ("Top and bottom", Layout::TopBottom),
+                    Layout::TopBottom => ("Not 3D", Layout::Mono),
                 };
                 self.change_vr(Some(format!("{}: {}", tr("3D source"), tr(name))), |v| v.layout = next);
             }

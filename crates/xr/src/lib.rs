@@ -701,7 +701,7 @@ fn show(
                 .size(xr::Extent2Df { width: wide, height })
         });
         let mut layers: Vec<&xr::CompositionLayerBase<'_, xr::OpenGL>> = vec![&picture];
-        layers.extend(words.as_ref().map(|w| &**w));
+        layers.extend(words.as_deref());
         stream.end(time, xr::EnvironmentBlendMode::OPAQUE, &layers).map_err(text)?;
     }
 }

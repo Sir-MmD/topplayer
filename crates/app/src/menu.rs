@@ -10,7 +10,7 @@ use topplayer_vr::{Camera, Layout, Lens};
 /// Entry, label, gap below. Entries that are not actions open a section with that name.
 pub const MAIN: &[(&str, &str, bool)] = &[
     ("open", "Open files…", false), ("Open", "Open more", false), ("Recent", "Recent", false), ("Favorites", "Favorites", false), ("Playlist", "Playlist", false), ("TV", "TV channels", true),
-    ("VR picture", "VR picture", false), ("VR view", "VR view", false), ("3D source", "3D source", false), ("3D output", "3D output", false), ("headset", "Show in the VR headset", true),
+    ("VR picture", "VR picture", false), ("VR view", "VR view", false), ("3D source", "3D source", false), ("3D output", "3D output", false), ("headset", "VR headset", true),
     ("Playback", "Playback", false), ("Chapters", "Chapters and bookmarks", false), ("Speed", "Speed", true),
     ("Picture shape", "Picture shape", false), ("Picture", "Picture", false), ("Effects", "Video effects", false), ("Sound", "Sound", false), ("Sound effects", "Sound effects", false), ("Subtitles", "Subtitles", false), ("Second subtitles", "Second subtitles", false), ("subtitle-tools", "Subtitle tools…", true),
     ("Capture", "Capture", false), ("Window", "Window", false), ("Profiles", "Profiles", false), ("adjust", "Quick adjust", false), ("info", "Information", false), ("preferences", "Preferences…", false), ("quit", "Quit", false),
@@ -138,7 +138,7 @@ impl App {
                 let count = self.player.number("chapter-list/count").unwrap_or(0.0) as i64;
                 let mut out: Vec<Item> = (0..count)
                     .map(|i| {
-                        let title = self.player.get(&format!("chapter-list/{i}/title")).filter(|t| !t.is_empty()).unwrap_or_else(|| format!("Chapter {}", i + 1));
+                        let title = self.player.get(&format!("chapter-list/{i}/title")).filter(|t| !t.is_empty()).unwrap_or_else(|| trf("Chapter {}", &[&(i + 1).to_string()]));
                         let at = clock(self.player.number(&format!("chapter-list/{i}/time")).unwrap_or(0.0));
                         item(title, at, i == now, move |a: &Rc<App>| a.set("chapter", &i.to_string()))
                     })

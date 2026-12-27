@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Look, Words, Tip, IconButton, Bar, Row } from "parts.slint";
+import { Look, Words, Tip, IconButton, Bar, Row, Button } from "parts.slint";
 import { Preferences, Pref } from "prefs.slint";
 import { Subtitles, SubLine, SubFound } from "subs.slint";
 export { Preferences, Pref, Subtitles, SubLine, SubFound, Look, Words, Tip }
@@ -253,7 +253,7 @@ export component Main inherits Window {
                             spacing: 10px;
                             HorizontalLayout {
                                 Text { text: Words.t("Quick adjust"); font-size: 17px; font-weight: 600; color: Look.ink; vertical-alignment: center; horizontal-stretch: 1; }
-                                Row { width: 78px; height: 36px; name: Words.t("Reset"); clicked => { root.action("reset-tab"); } }
+                                Button { height: 36px; text: Words.t("Reset"); clicked => { root.action("reset-tab"); } }
                                 IconButton { height: 36px; label: Words.t("Close panel"); icon: "M 5.5 5.5 L 14.5 14.5 M 14.5 5.5 L 5.5 14.5"; clicked => { root.show-adjust = false; } }
                             }
                             HorizontalLayout {

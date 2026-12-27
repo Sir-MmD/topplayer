@@ -143,7 +143,7 @@ impl App {
     }
 
     fn status(&self, text: impl Into<slint::SharedString>, busy: bool) {
-        self.subtools.set_status(text.into());
+        self.subtools.set_status(tr(&text.into() as &slint::SharedString).into());
         self.subtools.set_busy(busy);
     }
 

@@ -1,6 +1,7 @@
 //! Things that need another program or the network: ffmpeg, curl, subtitle search, translation,
 //! speech to text and network folders. Everything here blocks, so call it from a job.
 
+use crate::lang::{tr, trf};
 use crate::lists::{Entry, is_media};
 use crate::subs::Line;
 use serde_json::{Value, json};
@@ -18,7 +19,7 @@ pub fn run(program: &str, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
-        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { format!("{program} is not installed") } else { format!("{program}: {e}") })?;
+        .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { trf("{} is not installed", &[program]) } else { format!("{program}: {e}") })?;
     if let (Some(mut pipe), Some(input)) = (child.stdin.take(), input) {
         pipe.write_all(input).map_err(|e| e.to_string())?;
     }
@@ -27,7 +28,7 @@ pub fn run(program: &str, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>
         return Ok(out.stdout);
     }
     let all = String::from_utf8_lossy(&out.stderr);
-    Err(all.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("it failed without a message").trim().chars().take(200).collect())
+    Err(all.lines().rev().find(|l| !l.trim().is_empty()).map_or_else(|| tr("it failed without a message"), |l| l.trim().chars().take(200).collect()))
 }
 
 pub fn ffmpeg(args: &[&str]) -> Result<()> {
