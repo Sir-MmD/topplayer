@@ -25,11 +25,13 @@ prepare() {
 
 build() {
   cd $pkgname
+  export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$srcdir=/build"
   CARGO_TARGET_DIR=target cargo build --frozen --release -p topplayer
 }
 
 check() {
   cd $pkgname
+  export RUSTFLAGS="$RUSTFLAGS --remap-path-prefix=$srcdir=/build"
   # The VR tests need a graphics driver, so only the player's own tests run here.
   CARGO_TARGET_DIR=target cargo test --frozen --release -p topplayer
 }
