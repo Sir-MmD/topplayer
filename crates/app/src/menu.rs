@@ -13,7 +13,7 @@ pub const MAIN: &[(&str, &str, bool)] = &[
     ("VR picture", "VR picture", false), ("VR view", "VR view", false), ("3D source", "3D source", false), ("3D output", "3D output", false), ("headset", "VR headset", true),
     ("Playback", "Playback", false), ("Chapters", "Chapters and bookmarks", false), ("Speed", "Speed", true),
     ("Picture shape", "Picture shape", false), ("Picture", "Picture", false), ("Effects", "Video effects", false), ("Sound", "Sound", false), ("Sound effects", "Sound effects", false), ("Subtitles", "Subtitles", false), ("Second subtitles", "Second subtitles", false), ("subtitle-tools", "Subtitle tools…", true),
-    ("Capture", "Capture", false), ("Window", "Window", false), ("Profiles", "Profiles", false), ("adjust", "Quick adjust", false), ("info", "Information", false), ("preferences", "Preferences…", false), ("quit", "Quit", false),
+    ("Capture", "Capture", false), ("Window", "Window", false), ("Profiles", "Profiles", false), ("adjust", "Quick adjust", false), ("info", "Information", false), ("preferences", "Preferences…", false), ("about", "About TopPlayer", false), ("quit", "Quit", false),
 ];
 
 pub const SHAPES: &[(&str, &str, f64)] = &[("As recorded", "-1", -1.0), ("4:3", "4:3", 4.0 / 3.0), ("16:9", "16:9", 16.0 / 9.0), ("16:10", "16:10", 1.6), ("1.85:1", "1.85", 1.85), ("2.35:1", "2.35", 2.35)];

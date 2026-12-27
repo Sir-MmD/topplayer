@@ -45,9 +45,10 @@ pub fn program(name: impl AsRef<std::ffi::OsStr>) -> Command {
     c
 }
 
-pub fn open_folder(folder: &Path) {
+/// Show a folder in the file manager, or a web address in the browser.
+pub fn open_outside(what: impl AsRef<std::ffi::OsStr>) {
     let opener = if cfg!(windows) { "explorer" } else if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-    program(opener).arg(folder).spawn().ok();
+    program(opener).arg(what).spawn().ok();
 }
 
 /// The address of the first camera.

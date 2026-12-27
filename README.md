@@ -129,6 +129,7 @@ their real device yet, such as headsets, shutter glasses and receivers.
 | `A` `L` | Next sound track, subtitle | `Tab` | File information |
 | `V` `Shift+V` | Next VR picture, VR view | `J` `Shift+J` | Next 3D source, 3D output |
 | `[` `]` `Home` | View angle, look ahead | `Ctrl+Shift+V` | Show in the VR headset |
+| `Menu` | Right-click menu | `F1` | Version and license |
 
 The right-click menu holds everything else.
 

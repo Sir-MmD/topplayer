@@ -58,6 +58,7 @@
 - [x] Player window with format readout, playlist, right-click menu with lists that open under the pointer, quick adjust, preferences
 - [x] Full screen with controls that slide in at the edges, compact mode, always on top, opacity
 - [x] An icon of its own in the taskbar, also without a package (Wayland desktops with `xdg-toplevel-icon`); `--install` adds the single file to the app menu
+- [x] An About page with the version, license and links to the project
 - [x] Several playlists, sort, search, drag and drop, one window for all files
 - [x] Media keys and desktop controls (MPRIS), remappable keys and mouse actions
 - [x] Themes (the default one has the colors of the logo), accent colors, profiles; English, Turkish, German and Spanish

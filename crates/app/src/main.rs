@@ -391,9 +391,10 @@ impl App {
                 pages.push(o.page);
             }
         }
-        pages.push("Keys");
+        pages.extend(["Keys", "About"]);
         let page = pages[s.page.min(pages.len() - 1)];
         let find = s.search.to_lowercase();
+        self.prefs.set_about(page == "About" && find.is_empty());
         let blank = Pref { key: "".into(), name: "".into(), help: "".into(), kind: 0, on: false, text: "".into(), number: 0.0, min: 0.0, max: 1.0, picks: ModelRc::default(), picked: -1 };
         let mut rows: Vec<Pref> = options::OPTIONS
             .iter()
@@ -1428,6 +1429,14 @@ impl App {
                 self.prefs.show().ok();
                 desktop::show_icon(self.prefs.as_weak());
             }
+            "about" => {
+                // It is the last page.
+                let mut s = self.state.borrow_mut();
+                s.page = usize::MAX;
+                s.search.clear();
+                drop(s);
+                self.action("preferences");
+            }
             "info" => {
                 let on = !self.state.borrow().show_facts;
                 self.state.borrow_mut().show_facts = on;
@@ -1553,11 +1562,12 @@ impl App {
         };
         match words[0] {
             "move" => ui.window().dispatch_event(WindowEvent::PointerMoved { position: place() }),
-            "click" => {
+            "click" | "prefs-click" => {
+                let window = if words[0] == "click" { ui.window() } else { self.prefs.window() };
                 let (position, button) = (place(), PointerEventButton::Left);
-                ui.window().dispatch_event(WindowEvent::PointerMoved { position });
-                ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
-                ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+                window.dispatch_event(WindowEvent::PointerMoved { position });
+                window.dispatch_event(WindowEvent::PointerPressed { position, button });
+                window.dispatch_event(WindowEvent::PointerReleased { position, button });
             }
             "key" => {
                 let text = actions::key_text(words.get(1).copied().unwrap_or(" "));
@@ -1884,6 +1894,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let a = app.clone();
         p.on_done(move || {
             a.prefs.hide().ok();
+        });
+        p.set_version(trf("Version {}", &[env!("CARGO_PKG_VERSION")]).into());
+        let part = |name: &str| app.player.get(name).unwrap_or_default();
+        p.set_parts(trf("Built on {}, ffmpeg {} and Slint", &[&part("mpv-version"), &part("ffmpeg-version")]).into());
+        let a = app.clone();
+        p.on_visit(move |page| {
+            let address = format!("{}{page}", env!("CARGO_PKG_REPOSITORY"));
+            if a.shot_path.is_some() { println!("visit = {address}") } else { system::open_outside(address) }
         });
     }
     {

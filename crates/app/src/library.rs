@@ -311,7 +311,7 @@ impl App {
             if !path.contains("://") {
                 out.push(item("Show in its folder", "", false, move |a: &Rc<App>| {
                     if let Some(folder) = Path::new(&path).parent().filter(|_| a.shot_path.is_none()) {
-                        crate::system::open_folder(folder);
+                        crate::system::open_outside(folder);
                     }
                 }));
             }
