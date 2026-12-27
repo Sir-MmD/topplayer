@@ -2,15 +2,45 @@
 
 A video player for Linux with VR and 3D, written in Rust with Slint and libmpv.
 
-Needs `mpv` (libmpv) and OpenGL 3.3. Build and run:
+![icon](packaging/topplayer.svg)
 
-    cargo run --release -p topplayer -- file-or-folder
+## Install
 
-VR and 3D formats are picked up from file names such as `clip_180_LR.mp4` or `film.HSBS.mkv`,
-or can be set from the right-click menu. In VR, drag to look around and use the wheel to change
-the view angle. `V` steps through VR formats and `J` through 3D formats.
+Arch Linux: run `makepkg -si` in `packaging/arch`.
 
-Run the tests with `cargo test`. The VR tests compare the GPU output with ffmpeg.
-See [docs/FEATURES.md](docs/FEATURES.md) for what is done and what is left.
+Elsewhere, TopPlayer needs Rust, libmpv 0.42, ffmpeg (with `ffprobe`), curl and OpenGL 3.3:
 
-Licensed under GPL-3.0. The Barlow font is under the SIL Open Font License.
+    cargo build --release -p topplayer
+    target/release/topplayer FILE-OR-FOLDER
+
+Optional programs: `yt-dlp` for web video, `whisper.cpp` for subtitles from speech, `openxr`
+with SteamVR, Monado or WiVRn for a VR headset.
+
+## Use
+
+The right-click menu holds everything, F5 opens the preferences, and every key can be changed there.
+The labels at the bottom left show how the file is decoded and what it holds. Click `H/W` or `S/W`
+to switch between graphics card and processor.
+
+VR and 3D formats are found from the file itself or from names such as `clip_180_LR.mp4` and
+`film.HSBS.mkv`, or set from the menu. In VR, drag to look around and use the wheel to change the
+view angle. `V` steps through VR formats, `J` through 3D formats, `Ctrl+Shift+V` shows the
+picture in a VR headset and `Home` puts it in front of you again.
+
+A translation is one file: copy one from `crates/app/lang` to `lang/CODE.toml` in
+`~/.config/topplayer`.
+
+## Work on it
+
+    cargo test --workspace
+
+The VR tests compare the GPU output with ffmpeg. `tools/hidden.sh COMMAND` runs the player in an
+invisible session, and `topplayer --help` lists the switches for scripted tests.
+[docs/FEATURES.md](docs/FEATURES.md) says what is done, and what was tested how.
+
+## License
+
+GPL-3.0-only, see [LICENSE](LICENSE). It includes the Barlow font (SIL Open Font License) and the
+[edge264](https://github.com/tvlabs/edge264) decoder (BSD 3-Clause).
+
+TopPlayer is not connected to PotPlayer or Kakao.

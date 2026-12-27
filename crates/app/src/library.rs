@@ -73,6 +73,7 @@ pub fn record(path: &str, length: Duration, out: &Path) -> Result<(), String> {
 
 impl App {
     fn gather(&self, paths: &[String]) -> (Vec<Entry>, usize) {
+        let paths: Vec<String> = paths.iter().map(|p| crate::drop::path_of(p)).collect();
         let whole = self.on("folder") && paths.len() == 1 && Path::new(&paths[0]).is_file();
         if whole && let Ok(full) = std::path::absolute(&paths[0]) && let Some(folder) = full.parent() {
             let all = expand(&folder.to_string_lossy());
