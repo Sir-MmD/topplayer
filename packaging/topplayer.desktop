@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Name=TopPlayer
+GenericName=Video Player
+GenericName[tr]=Video Oynatıcı
+GenericName[de]=Videoplayer
+GenericName[es]=Reproductor de vídeo
+Comment=Play films, music, VR and 3D video
+Comment[tr]=Film, müzik, VR ve 3D video oynatın
+Comment[de]=Filme, Musik, VR- und 3D-Videos abspielen
+Comment[es]=Reproduce películas, música, vídeo VR y 3D
+Exec=topplayer %U
+Icon=topplayer
+Terminal=false
+Categories=AudioVideo;Audio;Video;Player;
+Keywords=film;movie;music;subtitles;VR;3D;360;stereoscopic;
+StartupWMClass=topplayer
+StartupNotify=true
+Actions=new-window;
+MimeType=video/x-matroska;video/mp4;video/webm;video/x-msvideo;video/vnd.avi;video/quicktime;video/mp2t;video/x-ms-wmv;video/x-flv;video/mpeg;video/ogg;video/3gpp;video/x-m4v;audio/mpeg;audio/flac;audio/ogg;audio/opus;audio/mp4;audio/x-wav;audio/vnd.wave;audio/aac;audio/x-ape;audio/x-wavpack;audio/x-mpegurl;application/vnd.apple.mpegurl;x-content/video-dvd;x-content/video-bluray;
+
+[Desktop Action new-window]
+Name=New window
+Name[tr]=Yeni pencere
+Name[de]=Neues Fenster
+Name[es]=Ventana nueva
+Exec=topplayer --new-window

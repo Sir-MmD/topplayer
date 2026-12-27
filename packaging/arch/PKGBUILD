@@ -1,0 +1,46 @@
+# Builds the version committed in this repository. Run makepkg in this folder.
+pkgname=topplayer
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Video player with VR and 3D"
+arch=(x86_64)
+license=(GPL-3.0-only)
+depends=(mpv ffmpeg curl fontconfig libglvnd libxkbcommon wayland hicolor-icon-theme glibc libgcc)
+makedepends=(cargo git)
+optdepends=(
+  'openxr: show video in a VR headset'
+  'yt-dlp: play web videos'
+  'whisper.cpp: write subtitles from speech'
+  'xdg-desktop-portal: file dialogs'
+  'java-runtime: menus of some Blu-ray discs'
+)
+source=("$pkgname::git+file://${startdir%/packaging/arch}")
+sha256sums=(SKIP)
+options=(!lto !debug)
+
+prepare() {
+  cd $pkgname
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd $pkgname
+  CARGO_TARGET_DIR=target cargo build --frozen --release -p topplayer
+}
+
+check() {
+  cd $pkgname
+  # The VR tests need a graphics driver, so only the player's own tests run here.
+  CARGO_TARGET_DIR=target cargo test --frozen --release -p topplayer
+}
+
+package() {
+  cd $pkgname
+  install -Dm755 target/release/topplayer -t "$pkgdir/usr/bin/"
+  install -Dm644 packaging/topplayer.desktop -t "$pkgdir/usr/share/applications/"
+  install -Dm644 packaging/topplayer.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps/"
+  install -Dm644 packaging/io.github.sir_mmd.topplayer.metainfo.xml -t "$pkgdir/usr/share/metainfo/"
+  install -Dm644 README.md docs/FEATURES.md -t "$pkgdir/usr/share/doc/$pkgname/"
+  install -Dm644 crates/app/fonts/OFL.txt "$pkgdir/usr/share/licenses/$pkgname/Barlow-OFL.txt"
+  install -Dm644 crates/mvc/vendor/edge264/LICENSE_BSD.txt "$pkgdir/usr/share/licenses/$pkgname/edge264-BSD.txt"
+}

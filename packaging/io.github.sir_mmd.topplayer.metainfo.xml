@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sir_mmd.topplayer</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <name>TopPlayer</name>
+  <summary>Video player with VR and 3D</summary>
+  <developer id="io.github.sir_mmd"><name>Sir-MmD</name></developer>
+  <description>
+    <p>TopPlayer plays almost any film or music file and keeps every control within reach. It is made for people who like many settings, and for VR and 3D video in particular.</p>
+    <ul>
+      <li>360 and 180 degree video, fisheye and cube maps, on the screen or in a VR headset</li>
+      <li>3D films side by side, top and bottom, as spatial video or 3D Blu-ray copies, shown for glasses, 3D screens or one eye</li>
+      <li>Playlists, bookmarks, seek thumbnails, section repeat, recording and frame capture</li>
+      <li>Picture and sound effects, a ten band equalizer and a second sound output</li>
+      <li>Subtitle search, editing, translation and speech to text</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">topplayer.desktop</launchable>
+  <icon type="stock">topplayer</icon>
+  <categories><category>AudioVideo</category><category>Video</category><category>Player</category></categories>
+  <provides><binary>topplayer</binary></provides>
+  <branding><color type="primary" scheme_preference="dark">#2b2928</color><color type="primary" scheme_preference="light">#f3d9b8</color></branding>
+  <content_rating type="oars-1.1"/>
+  <releases><release version="0.1.0" date="2026-12-27"/></releases>
+</component>
