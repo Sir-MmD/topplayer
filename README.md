@@ -1,6 +1,6 @@
 # TopPlayer
 
-A video player for Linux with VR and 3D, written in Rust with Slint and libmpv.
+A video player for Linux and Windows with VR and 3D, written in Rust with Slint and libmpv.
 
 ![icon](packaging/topplayer.svg)
 
@@ -10,7 +10,16 @@ A video player for Linux with VR and 3D, written in Rust with Slint and libmpv.
 `target/static/out/topplayer-VERSION-linux-x86_64`. With `aarch64` behind it, the same for ARM64.
 mpv, ffmpeg and all media libraries are inside. It only needs glibc 2.35 or newer (Ubuntu 22.04,
 Debian 12, Fedora 36), and uses the graphics driver and sound system that are there. Building it
-needs podman and nothing else. Hand out the `licenses.txt` beside it together with the file.
+needs podman and nothing else.
+
+**One file for Windows 10 and 11:** `packaging/cross/build.sh windows x86_64` (or `aarch64`) makes
+`target/cross/out/topplayer-VERSION-windows-x86_64.exe` on Linux. It needs nothing but Windows.
+
+**macOS 11 or newer:** `packaging/cross/build.sh macos aarch64` (or `x86_64` for Intel) makes a zip
+with `TopPlayer.app`. Before the first time, download `Xcode.xip` from Apple and run
+`xtool xcode install Xcode.xip`. This build has not been tried yet.
+
+Hand out the `licenses.txt` beside each file together with it.
 
 **Arch Linux:** run `makepkg -si` in `packaging/arch`.
 

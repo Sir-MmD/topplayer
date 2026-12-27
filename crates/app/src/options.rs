@@ -32,6 +32,14 @@ const SCALERS: &[(&str, &str)] = &[("Fast", "bilinear"), ("Balanced", "spline36"
 const MOUSE: &[(&str, &str)] = &[("Play or pause", "play"), ("Full screen", "fullscreen"), ("Menu", "menu"), ("Playlist", "playlist"), ("Mute", "mute"), ("Nothing", "")];
 const COLORS: &[(&str, &str)] = &[("White", "#FFFFFF"), ("Yellow", "#FFE97A"), ("Cream", "#F3D9B8"), ("Light blue", "#9AD8FF"), ("Light green", "#B5F0A8"), ("Gray", "#C8C8C8")];
 
+const DECODERS: &[(&str, &str)] = if cfg!(windows) {
+    &[("Automatic", "auto-safe"), ("NVIDIA", "nvdec"), ("Direct3D 11", "d3d11va-copy"), ("Processor", "no")]
+} else if cfg!(target_os = "macos") {
+    &[("Automatic", "auto-safe"), ("VideoToolbox", "videotoolbox"), ("Processor", "no")]
+} else {
+    &[("Automatic", "auto-safe"), ("NVIDIA", "nvdec"), ("Vulkan", "vulkan"), ("VA-API (Intel, AMD)", "vaapi"), ("Processor", "no")]
+};
+
 pub const OPTIONS: &[Opt] = &[
     o("Window", "theme", "Colors", "", Pick(&[("Graphite", "graphite"), ("Midnight", "midnight"), ("Black", "black"), ("Paper", "paper"), ("High contrast", "contrast")]), "graphite"),
     o("Window", "accent", "Accent color", "", Pick(&[("Coral", "coral"), ("Sea", "sea"), ("Moss", "moss"), ("Gold", "gold"), ("Violet", "violet")]), "coral"),
@@ -62,7 +70,7 @@ pub const OPTIONS: &[Opt] = &[
     o("Playback", "stay-awake", "Keep the screen on", "While a video plays", Switch, "yes"),
     o("Playback", "folder", "Add the whole folder", "When one file is opened", Switch, "no"),
 
-    o("Video", "mpv.hwdec", "Decode on", "The graphics card uses less power", Pick(&[("Automatic", "auto-safe"), ("NVIDIA", "nvdec"), ("Vulkan", "vulkan"), ("VA-API (Intel, AMD)", "vaapi"), ("Processor", "no")]), "auto-safe"),
+    o("Video", "mpv.hwdec", "Decode on", "The graphics card uses less power", Pick(DECODERS), "auto-safe"),
     o("Video", "mpv.scale", "Enlarging", "When the video is smaller than the window", Pick(SCALERS), "spline36"),
     o("Video", "mpv.dscale", "Shrinking", "When the video is larger than the window", Pick(SCALERS), "mitchell"),
     o("Video", "mpv.cscale", "Color enlarging", "", Pick(SCALERS), "bilinear"),

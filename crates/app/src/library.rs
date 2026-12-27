@@ -370,6 +370,9 @@ impl App {
     }
 
     pub fn tv_choices(&self) -> Vec<Item> {
+        if !cfg!(target_os = "linux") {
+            return vec![item("TV cards work on Linux only", "", false, |_: &Rc<App>| {})];
+        }
         let own = self.opt("channels");
         let home = crate::system::home().to_string_lossy().into_owned();
         let files = if own.is_empty() { vec![format!("{home}/.config/mpv/channels.conf"), format!("{home}/.mpv/channels.conf")] } else { vec![own] };

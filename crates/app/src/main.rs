@@ -17,6 +17,8 @@ mod library;
 mod lists;
 #[macro_use]
 mod look;
+#[cfg(target_os = "macos")]
+mod mac;
 mod menu;
 #[cfg_attr(target_os = "linux", path = "mpris.rs")]
 mod media;
@@ -357,7 +359,7 @@ impl App {
             _ if self.state.borrow().soft => "no".into(),
             _ if chain.is_empty() => decoder.clone(),
             "auto-safe" => "auto-copy-safe".into(),
-            "no" => "no".into(),
+            d if d == "no" || d.ends_with("-copy") => d.into(),
             d => format!("{d}-copy"),
         };
         self.set("hwdec", &copy);
@@ -1973,6 +1975,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
     ui.invoke_focus_keys();
+    #[cfg(target_os = "macos")]
+    mac::listen();
     ui.run()?;
     app.remember();
     app.stay_awake(false);

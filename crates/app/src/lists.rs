@@ -219,7 +219,14 @@ pub fn expand(path: &str) -> Vec<Entry> {
 
 /// Read an M3U or PLS playlist. Relative paths start at `base`.
 pub fn parse(text: &str, base: &Path) -> Vec<Entry> {
-    let place = |p: &str| if p.contains("://") { p.to_string() } else { base.join(p).to_string_lossy().into_owned() };
+    let place = |p: &str| {
+        if p.contains("://") {
+            return p.to_string();
+        }
+        let full = base.join(p).to_string_lossy().into_owned();
+        // Lists use both kinds of slashes on Windows. One file must have one name.
+        if cfg!(windows) { full.replace('/', "\\") } else { full }
+    };
     let text = text.trim_start_matches('\u{feff}');
     if text.trim_start().to_lowercase().starts_with("[playlist]") {
         let mut found: std::collections::BTreeMap<u32, Entry> = Default::default();
@@ -299,11 +306,11 @@ mod tests {
         let tv = "#EXTM3U\n#EXTINF:-1 tvg-id=\"n\" group-title=\"News, world\",Channel One\nhttp://tv/1.ts\n\n#EXTINF:125,Film\nsub/film.mkv\n/abs.mkv\n";
         let l = parse(tv, Path::new("/v"));
         assert_eq!((l[0].name().as_str(), l[0].path.as_str(), l[0].seconds), ("Channel One", "http://tv/1.ts", 0.0));
-        assert_eq!((l[1].path.as_str(), l[1].seconds), ("/v/sub/film.mkv", 125.0));
+        assert_eq!((Path::new(&l[1].path), l[1].seconds), (Path::new("/v/sub/film.mkv"), 125.0));
         assert_eq!(l[2].name(), "abs");
         assert_eq!(parse(&to_m3u(&l), Path::new("/"))[..2], l[..2]);
         let p = parse("[playlist]\nFile1=a.mp3\nTitle1=A\nLength1=9\nFile2=http://b/\nNumberOfEntries=2\n", Path::new("/m"));
-        assert_eq!(p[0], Entry { path: "/m/a.mp3".into(), title: "A".into(), seconds: 9.0 });
+        assert_eq!(p[0], Entry { path: if cfg!(windows) { "\\m\\a.mp3" } else { "/m/a.mp3" }.into(), title: "A".into(), seconds: 9.0 });
         assert!(p[1].is_folder() && p.len() == 2);
     }
 }

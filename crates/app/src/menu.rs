@@ -1,7 +1,7 @@
 //! The right-click menu: its sections and what each entry does.
 
 use crate::options::{self, Kind};
-use crate::lang::trf;
+use crate::lang::{tr, trf};
 use crate::{App, Ask, clock, outputs, projections, title_of};
 use std::path::Path;
 use std::rc::Rc;
@@ -87,9 +87,17 @@ impl App {
         match section {
             "Open" => {
                 let mut out = self.acts(&["open-folder", "open-link", "network", "open-subtitle", "open-sound"]);
-                for (name, link) in [("DVD", "dvd://"), ("DVD, start in its menu", "dvd://menu"), ("Blu-ray", "bd://"), ("Blu-ray, start in its menu", "bd://menu"), ("Audio CD", "cdda://"), ("Webcam", "av://v4l2:/dev/video0")] {
+                for (name, link) in [("DVD", "dvd://"), ("DVD, start in its menu", "dvd://menu"), ("Blu-ray", "bd://"), ("Blu-ray, start in its menu", "bd://menu"), ("Audio CD", "cdda://")] {
+                    // Reading audio CDs is only built in on Linux.
+                    if link == "cdda://" && !cfg!(target_os = "linux") {
+                        continue;
+                    }
                     out.push(item(name, "", false, move |a: &Rc<App>| a.open(vec![link.into()])));
                 }
+                out.push(item("Webcam", "", false, |a: &Rc<App>| match crate::system::webcam() {
+                    Some(link) => a.open(vec![link]),
+                    None => a.say(tr("No webcam found")),
+                }));
                 out.push(item("Disc image or folder…", "", false, |a: &Rc<App>| a.pick_files("Open a disc image", false, |a, f| a.open(vec![format!("{}://menu/{}", if is_dvd(&f[0]) { "dvd" } else { "bd" }, f[0])]))));
                 out.extend(self.timer_choices());
                 out

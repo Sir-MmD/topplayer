@@ -142,3 +142,48 @@ pub fn open(instance: &xr::Instance, system: xr::SystemId, share: &Share) -> Res
     let info = xr::opengl::SessionCreateInfo::Windows { h_dc: share.device as _, h_glrc: share.context as _ };
     unsafe { instance.create_session::<xr::OpenGL>(system, &info) }.map_err(|e| format!("the headset software refused this graphics card connection ({e})"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use glow::HasContext;
+    use windows_sys::Win32::Graphics::OpenGL::{ChoosePixelFormat, PFD_DOUBLEBUFFER, PFD_DRAW_TO_WINDOW, PFD_SUPPORT_OPENGL, PFD_TYPE_RGBA, wglCreateContext};
+
+    /// The headset's thread must see the textures that the window's thread makes.
+    #[test]
+    fn threads_share_textures() {
+        let class: Vec<u16> = "STATIC\0".encode_utf16().collect();
+        unsafe {
+            let window = CreateWindowExW(0, class.as_ptr(), class.as_ptr(), WS_POPUP, 0, 0, 64, 64, null_mut(), null_mut(), null_mut(), null());
+            let device = GetDC(window);
+            let mut want = std::mem::zeroed::<PIXELFORMATDESCRIPTOR>();
+            (want.nSize, want.nVersion, want.cColorBits, want.iPixelType) = (size_of::<PIXELFORMATDESCRIPTOR>() as u16, 1, 32, PFD_TYPE_RGBA);
+            want.dwFlags = PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER;
+            assert_ne!(SetPixelFormat(device, ChoosePixelFormat(device, &want), &want), 0);
+            let context = wglCreateContext(device);
+            assert_ne!(wglMakeCurrent(device, context), 0);
+
+            let main = Window::current().unwrap();
+            let share = main.share().unwrap();
+            let gl = share.enter().unwrap();
+            let texture = gl.create_texture().unwrap();
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, 2, 2, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(Some(&[77; 16])));
+            gl.finish();
+            // Back in the window's context, and seen from another thread.
+            assert_eq!(main.run(|| wglGetCurrentContext() == context), Some(true));
+            assert_eq!(wglGetCurrentContext(), share.context);
+            share.leave();
+            let seen = std::thread::spawn(move || {
+                let share = share;
+                let gl = share.enter().unwrap();
+                let mut pixels = [0; 16];
+                gl.bind_texture(glow::TEXTURE_2D, Some(texture));
+                gl.get_tex_image(glow::TEXTURE_2D, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut pixels)));
+                share.leave();
+                pixels
+            });
+            assert_eq!(seen.join().unwrap(), [77; 16]);
+        }
+    }
+}

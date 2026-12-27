@@ -151,7 +151,7 @@ once uchardet with_cmake uchardet uchardet.tar.xz -DBUILD_BINARY=OFF
 once aom with_cmake aom aom.tar.gz -DENABLE_TESTS=0 -DENABLE_TOOLS=0 -DENABLE_EXAMPLES=0 -DENABLE_DOCS=0 -DENABLE_NASM=1 -DCONFIG_PIC=1 -DCONFIG_RUNTIME_CPU_DETECT=1
 once libwebp with_configure libwebp libwebp.tar.gz --disable-png --disable-jpeg --disable-tiff --disable-gif --disable-gl --disable-sdl --disable-wic --enable-libwebpmux
 once lame with_configure lame lame.tar.gz --disable-frontend --disable-decoder --disable-gtktest
-zimg() { unpack zimg zimg; ./autogen.sh; cd "$build"; local file=zimg; tar cf /tmp/zimg.tar -C "$build" zimg; cp /tmp/zimg.tar /work/src/.zimg-$id.tar; with_configure zimg .zimg-$id.tar --disable-testapp --disable-example --disable-unit-test CXXFLAGS="$flags -include exception"; rm /work/src/.zimg-$id.tar; }
+zimg() { unpack zimg zimg; grep -rl "<Windows.h>" src | xargs -r sed -i "s/<Windows.h>/<windows.h>/"; ./autogen.sh; cd "$build"; local file=zimg; tar cf /tmp/zimg.tar -C "$build" zimg; cp /tmp/zimg.tar /work/src/.zimg-$id.tar; with_configure zimg .zimg-$id.tar --disable-testapp --disable-example --disable-unit-test CXXFLAGS="$flags -include exception"; rm /work/src/.zimg-$id.tar; }
 once zimg zimg
 x264() {
     unpack x264 x264.tar.bz2

@@ -48,7 +48,7 @@ mod tests {
         "400 nits", "600 nits", "800 nits", "1000 nits", "1500 nits", "2000 nits", "4000 nits",
         "Atmos", "Barlow", "DivX3", "Dolby Vision", "Opus", "TopPlayer", "TopPlayer {}", "TopPlayer v", "TrueHD", "Vorbis", "Webcam", "Spherical Mapping", "Stereo 3D", "Comment", "Dialogue", "Dialogue: ",
         "Part 2", "Part 10", "Speed 1×", "Language {code}: {e}", "OpenGL: {} on {}", "Media keys are off: {e}", "Gamepads are off: {e}", "Could not start video output: {e}", "Always on top needs KDE or X11: {e}", "Cancel: {}", "Recording {stamp}.mkv",
-        "English", "Deutsch", "Español", "Türkçe", "Api-Key: {key}", "Authorization: DeepL-Auth-Key {key}", "NVIDIA", "Vulkan", "Could not save {}: {e}", "Depth: 1",
+        "Pictures", "Direct3D 11", "VideoToolbox", "English", "Deutsch", "Español", "Türkçe", "Api-Key: {key}", "Authorization: DeepL-Auth-Key {key}", "NVIDIA", "Vulkan", "Could not save {}: {e}", "Depth: 1",
         "Backspace", "Enter", "Escape", "Home", "Ctrl+J", "8 bit", "10 bit", "44.1 kHz", "48 kHz", "96 kHz", "192 kHz", "50 MB", "150 MB", "500 MB", "1 GB", "AVIF", "JPEG", "PNG", "WebP", "UTF-8", "sRGB", "Display P3",
         "BT.2020", "BT.2390", "BT.2446a", "Hable", "Mobius", "Reinhard", "Mono", "Blu-ray", "DeepL", "LibreTranslate", "VA-API (Intel, AMD)",
     ];

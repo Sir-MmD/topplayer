@@ -50,6 +50,23 @@ pub fn open_folder(folder: &Path) {
     program(opener).arg(folder).spawn().ok();
 }
 
+/// The address of the first camera.
+pub fn webcam() -> Option<String> {
+    if cfg!(target_os = "linux") {
+        return Path::new("/dev/video0").exists().then(|| "av://v4l2:/dev/video0".into());
+    }
+    if cfg!(target_os = "macos") {
+        return Some("av://avfoundation:0".into());
+    }
+    // Windows knows cameras by name only. ffmpeg lists them among its messages.
+    let out = crate::tools::command("ffmpeg").args(["-hide_banner", "-f", "dshow", "-list_devices", "true", "-i", "none"]).stdin(Stdio::null()).output().ok()?;
+    camera_in(&String::from_utf8_lossy(&out.stderr)).map(|name| format!("av://dshow:video={name}"))
+}
+
+fn camera_in(list: &str) -> Option<String> {
+    list.lines().find_map(|l| Some(l.trim_end().strip_suffix("\" (video)")?.split_once('"')?.1.to_string()))
+}
+
 /// Sleep or shut down. `what` is `suspend` or `poweroff`.
 pub fn power(what: &str) {
     let sleep = what == "suspend";
@@ -125,5 +142,7 @@ mod tests {
         assert_eq!(file_name("a/b"), "a_b");
         assert_eq!(file_name("Film: 1?"), if cfg!(windows) { "Film_ 1_" } else { "Film: 1?" });
         assert!(folders().0.is_absolute());
+        let list = "[in#0 @ 01] \"Microphone\" (audio)\r\n[in#0 @ 01] \"FHD cam: left\" (video)\r\n[in#0 @ 01] \"Other\" (video)\r\n";
+        assert_eq!(camera_in(list).as_deref(), Some("FHD cam: left"));
     }
 }
