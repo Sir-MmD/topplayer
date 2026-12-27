@@ -7,7 +7,7 @@
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Result, Seek, SeekFrom};
-use std::process::{Child, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdout, Stdio};
 use std::time::Duration;
 use topplayer_core::Source;
 use topplayer_mvc::{Decoder, Picture, Splitter, second_view_sets};
@@ -53,7 +53,7 @@ fn from_dump(dump: &str) -> Vec<u8> {
 
 /// Does the stream hold slices for a second view? They are often not announced anywhere.
 fn has_second_view(file: &str) -> bool {
-    let out = Command::new("ffmpeg").args(["-v", "quiet", "-nostdin", "-i", file, "-map", "0:v:0", "-c", "copy", "-frames:v", "3", "-bsf:v", "h264_mp4toannexb", "-f", "h264", "-"]).stderr(Stdio::null()).output();
+    let out = crate::tools::command("ffmpeg").args(["-v", "quiet", "-nostdin", "-i", file, "-map", "0:v:0", "-c", "copy", "-frames:v", "3", "-bsf:v", "h264_mp4toannexb", "-f", "h264", "-"]).stderr(Stdio::null()).output();
     let (mut found, mut units) = (false, Splitter::default());
     if let Ok(out) = out {
         units.push(&out.stdout, |n| found |= n[0] & 31 == 20);
@@ -169,7 +169,7 @@ impl Feed {
         let failed = || std::io::Error::other("the second eye could not be decoded");
         // Half a frame early, so rounding never skips the wanted one.
         let at = film.start + (film.seconds(frame) - film.seconds(1) / 2.0).max(0.0);
-        let mut c = Command::new("ffmpeg");
+        let mut c = crate::tools::command("ffmpeg");
         c.args(["-v", "error", "-nostdin", "-ss", &format!("{at:.6}")]).stdin(Stdio::null()).stdout(Stdio::piped());
         match &film.kind {
             Kind::Spatial(left, right) => {

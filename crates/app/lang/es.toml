@@ -635,6 +635,7 @@
 "VR picture" = "Imagen VR"
 "VR view" = "Vista VR"
 "VapourSynth script" = "Script de VapourSynth"
+"VapourSynth scripts need TopPlayer from a package, not the single file" = "Los scripts de VapourSynth necesitan TopPlayer como paquete, no el archivo único"
 "Very sharp" = "Muy nítido"
 "Video effects" = "Efectos de vídeo"
 "Video" = "Vídeo"

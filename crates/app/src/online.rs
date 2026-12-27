@@ -7,13 +7,13 @@ use crate::subs::Line;
 use serde_json::{Value, json};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 type Result<T> = std::result::Result<T, String>;
 
 /// Run a program and return what it prints. The error is its last message.
 pub fn run(program: &str, args: &[&str], input: Option<&[u8]>) -> Result<Vec<u8>> {
-    let mut child = Command::new(program)
+    let mut child = crate::tools::command(program)
         .args(args)
         .stdin(if input.is_some() { Stdio::piped() } else { Stdio::null() })
         .stdout(Stdio::piped())

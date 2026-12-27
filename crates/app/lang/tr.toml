@@ -635,6 +635,7 @@
 "VR picture" = "VR görüntüsü"
 "VR view" = "VR görünümü"
 "VapourSynth script" = "VapourSynth betiği"
+"VapourSynth scripts need TopPlayer from a package, not the single file" = "VapourSynth betikleri için TopPlayer'ın paket sürümü gerekir, tek dosya sürümü yetmez"
 "Very sharp" = "Çok keskin"
 "Video effects" = "Video efektleri"
 "Video" = "Video"

@@ -61,6 +61,11 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 - [x] Media keys and desktop controls (MPRIS), remappable keys and mouse actions
 - [x] Themes, accent colors, profiles; English, Turkish, German and Spanish
 
+## Systems
+- [x] Linux on x86-64, as a package or as one file
+- [~] Linux on ARM64, as one file: tested in an emulator, not on a real machine
+- [ ] Windows and macOS: about eight files still talk to Linux directly
+
 ## Not planned
 - DirectShow filters, Windows renderers, WMP visualizers, NVIDIA 3D Vision: Windows only
 - Kakao account login, live broadcasting and chat: tied to a closed service

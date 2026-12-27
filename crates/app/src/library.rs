@@ -473,6 +473,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(whole, ignore = "the test program has no ffmpeg inside")]
     fn records() {
         let out = std::env::temp_dir().join(format!("topplayer-rec-{}.mkv", std::process::id()));
         let source = std::env::temp_dir().join(format!("topplayer-src-{}.mkv", std::process::id()));

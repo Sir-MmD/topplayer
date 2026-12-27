@@ -1,0 +1,15 @@
+ffmpeg.tar.xz 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433 https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+mpv.tar.gz bcfebbfa2b65a6d88dc97ea18117831072373e38b5785a2afb874ed4df5070dd https://github.com/mpv-player/mpv/archive/refs/tags/v0.42.0.tar.gz
+dav1d.tar.xz ca96b1d0ba3f01f55de7231d775892b64994ba061aaeeaaa4f662a390b3abf9e https://downloads.videolan.org/pub/videolan/dav1d/1.5.5/dav1d-1.5.5.tar.xz
+libass.tar.xz 2dca25c0e0c837ddf00b52011b3f82cac1e4ddd3ad018227806b0c2288864acc https://github.com/libass/libass/releases/download/0.17.5/libass-0.17.5.tar.xz
+harfbuzz.tar.xz ecb603aa426a8b24665718667bda64a84c1504db7454ee4cadbd362eea64e545 https://github.com/harfbuzz/harfbuzz/releases/download/12.2.0/harfbuzz-12.2.0.tar.xz
+lcms2.tar.gz d11af569e42a1baa1650d20ad61d12e41af4fead4aa7964a01f93b08b53ab074 https://github.com/mm2/Little-CMS/releases/download/lcms2.17/lcms2-2.17.tar.gz
+rubberband.tar.bz2 af050313ee63bc18b35b2e064e5dce05b276aaf6d1aa2b8a82ced1fe2f8028e9 https://breakfastquay.com/files/releases/rubberband-4.0.0.tar.bz2
+udfread.tar.bz2 b7febc6c05af412d0dac20039a76438739986be9b22f8451a4babe69e06a2543 https://code.videolan.org/videolan/libudfread/-/archive/1.2.0/libudfread-1.2.0.tar.bz2
+libarchive.tar.xz db0dee91561cbd957689036a3a71281efefd131d35d1d98ebbc32720e4da58e2 https://github.com/libarchive/libarchive/releases/download/v3.8.2/libarchive-3.8.2.tar.xz
+nv-codec-headers.tar.gz 86d15d1a7c0ac73a0eafdfc57bebfeba7da8264595bf531cf4d8db1c22940116 https://github.com/FFmpeg/nv-codec-headers/archive/refs/tags/n13.0.19.0.tar.gz
+libdrm.tar.xz 45ba9983b51c896406a3d654de81d313b953b76e6391e2797073d543c5f617d5 https://dri.freedesktop.org/libdrm/libdrm-2.4.131.tar.xz
+libdisplay-info.tar.xz 6ae77cd937f9cf7d1321d35c116062c4911e8447010a6a713ac4286f7a9d5987 https://gitlab.freedesktop.org/emersion/libdisplay-info/-/releases/0.3.0/downloads/libdisplay-info-0.3.0.tar.xz
+hwdata.tar.gz e9ff93b9807cc014ed8f7f5cb5dc2c31e714058c82ddc59b7355f5c57c9b759e https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.401.tar.gz
+libxml2.tar.xz a2c9ae7b770da34860050c309f903221c67830c86e4a7e760692b803df95143a https://download.gnome.org/sources/libxml2/2.13/libxml2-2.13.9.tar.xz
+fontconfig.tar.xz 95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3 https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz

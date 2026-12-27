@@ -11,6 +11,7 @@
     <ul>
       <li>360 and 180 degree video, fisheye and cube maps, on the screen or in a VR headset</li>
       <li>3D films side by side, top and bottom, as spatial video or 3D Blu-ray copies, shown for glasses, 3D screens or one eye</li>
+      <li>HDR films in HDR on Wayland desktops</li>
       <li>Playlists, bookmarks, seek thumbnails, section repeat, recording and frame capture</li>
       <li>Picture and sound effects, a ten band equalizer and a second sound output</li>
       <li>Subtitle search, editing, translation and speech to text</li>

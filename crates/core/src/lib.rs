@@ -213,6 +213,7 @@ pub struct Video {
     raw: *mut sys::mpv_render_context,
     _on_frame: Box<Callback>,
     _player: Player,
+    _chip: Option<std::fs::File>,
 }
 
 type Loader<'a> = &'a dyn Fn(&CStr) -> *const c_void;
@@ -221,30 +222,21 @@ unsafe extern "C" fn load(ctx: *mut c_void, name: *const c_char) -> *mut c_void 
     unsafe { (*ctx.cast::<Loader>())(CStr::from_ptr(name)).cast_mut() }
 }
 
-/// The program's connection to the desktop. Intel and AMD decoders need it to draw without copying.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Desktop {
-    /// A `wl_display`.
-    Wayland(*mut c_void),
-    /// An Xlib `Display`.
-    X11(*mut c_void),
-    Other,
-}
-
 impl Video {
-    /// `on_frame` runs on an mpv thread when a redraw is needed.
+    /// `on_frame` runs on an mpv thread when a redraw is needed. `chip` is the device file of the
+    /// graphics chip that draws. Intel and AMD decoders need it to show frames without copying.
     ///
     /// # Safety
     /// An OpenGL context must be current, and stay current for every later call and for drop.
-    pub unsafe fn new(player: &Player, mut loader: Loader, desktop: Desktop, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+    pub unsafe fn new(player: &Player, mut loader: Loader, chip: Option<std::fs::File>, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let mut init = sys::mpv_opengl_init_params { get_proc_address: Some(load), get_proc_address_ctx: (&raw mut loader).cast() };
+        let mut drm = sys::mpv_opengl_drm_params_v2 { fd: -1, crtc_id: -1, connector_id: -1, atomic_request_ptr: null_mut(), render_fd: chip.as_ref().map_or(-1, |c| std::os::fd::AsRawFd::as_raw_fd(c)) };
         let mut params = [
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE, c"opengl".as_ptr().cast_mut().cast()),
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, (&raw mut init).cast()),
-            match desktop {
-                Desktop::Wayland(d) => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY, d),
-                Desktop::X11(d) => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_X11_DISPLAY, d),
-                Desktop::Other => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
+            match chip {
+                Some(_) => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_DRM_DISPLAY_V2, (&raw mut drm).cast()),
+                None => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
             },
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
         ];
@@ -252,7 +244,7 @@ impl Video {
         check(unsafe { sys::mpv_render_context_create(&raw mut raw, player.raw(), params.as_mut_ptr()) })?;
         let callback: Box<Callback> = Box::new(Box::new(on_frame));
         unsafe { sys::mpv_render_context_set_update_callback(raw, Some(call), (&raw const *callback).cast_mut().cast()) };
-        Ok(Self { raw, _on_frame: callback, _player: player.clone() })
+        Ok(Self { raw, _on_frame: callback, _player: player.clone(), _chip: chip })
     }
 
     /// Draw the current frame into a framebuffer, top row first.

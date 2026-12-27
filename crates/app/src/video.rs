@@ -3,7 +3,7 @@
 use crate::hdr::{Layer, Place, Range};
 use glow::HasContext;
 use std::ffi::CStr;
-use topplayer_core::{Desktop, Player, Video};
+use topplayer_core::{Player, Video};
 use topplayer_vr::{Layout, Output, Renderer, Settings};
 use topplayer_xr::{Event, Headset, Window, Words};
 
@@ -56,12 +56,12 @@ pub struct Hdr {
 impl Screen {
     /// # Safety
     /// Slint's OpenGL context must be current here, in every later call, and on drop.
-    pub unsafe fn new(player: &Player, loader: &dyn Fn(&CStr) -> *const std::ffi::c_void, desktop: Desktop, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+    pub unsafe fn new(player: &Player, loader: &dyn Fn(&CStr) -> *const std::ffi::c_void, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
         unsafe {
             let gl = glow::Context::from_loader_function_cstr(|s| loader(s));
             println!("OpenGL: {} on {}", gl.get_parameter_string(glow::VERSION), gl.get_parameter_string(glow::RENDERER));
             let renderer = Renderer::new(&gl)?;
-            let video = Video::new(player, loader, desktop, on_frame).map_err(|e| e.to_string())?;
+            let video = Video::new(player, loader, chip(), on_frame).map_err(|e| e.to_string())?;
             let (fbo, texture) = (gl.create_framebuffer()?, gl.create_texture()?);
             Ok(Self { gl, renderer, video, fbo, texture, size: (0, 0), deep: false, odd: false, window: Window::current(), layer: None, goggles: None })
         }
@@ -268,6 +268,27 @@ impl Screen {
         }
         rgba.chunks((w * 4) as usize).rev().flat_map(|row| row.chunks(4).flat_map(|p| [p[0], p[1], p[2]])).collect()
     }
+}
+
+/// The device file of the graphics chip behind the current GL context.
+fn chip() -> Option<std::fs::File> {
+    use khronos_egl as egl;
+    use std::ffi::{CStr, c_char, c_void};
+    const DEVICE: egl::Int = 0x322C;
+    const RENDER_NODE: egl::Int = 0x3377;
+    let egl = unsafe { egl::DynamicInstance::<egl::EGL1_4>::load_required() }.ok()?;
+    let display = egl.get_current_display()?;
+    let path = unsafe {
+        let query: extern "system" fn(*mut c_void, egl::Int, *mut isize) -> egl::Boolean = std::mem::transmute(egl.get_proc_address("eglQueryDisplayAttribEXT")?);
+        let describe: extern "system" fn(*mut c_void, egl::Int) -> *const c_char = std::mem::transmute(egl.get_proc_address("eglQueryDeviceStringEXT")?);
+        let mut device = 0;
+        if query(display.as_ptr(), DEVICE, &raw mut device) == 0 {
+            return None;
+        }
+        let name = describe(device as *mut c_void, RENDER_NODE);
+        (!name.is_null()).then(|| CStr::from_ptr(name).to_string_lossy().into_owned())?
+    };
+    std::fs::OpenOptions::new().read(true).write(true).open(path).ok()
 }
 
 /// Subtitles as a picture for the headset.

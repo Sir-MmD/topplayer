@@ -31,7 +31,7 @@ fn tags(probe: &Value) -> Tags {
 }
 
 pub fn probe(file: &str) -> Option<Value> {
-    let out = std::process::Command::new("ffprobe")
+    let out = crate::tools::command("ffprobe")
         .args(["-v", "error", "-select_streams", "v:0", "-show_data", "-of", "json", "-show_entries"])
         .arg("format=duration:stream_side_data:stream=codec_name,width,height,pix_fmt,avg_frame_rate,start_time,duration,color_transfer,view_ids_available,view_pos_available,extradata")
         .arg(file)

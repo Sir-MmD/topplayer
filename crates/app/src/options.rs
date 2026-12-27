@@ -259,7 +259,7 @@ impl Store {
         let mut chain = Vec::new();
         if !f.is_empty() { chain.push(format!("lavfi=[{}]", f.join(","))) }
         let script = self.get("vf.script");
-        if std::path::Path::new(&script).is_file() { chain.push(format!("vapoursynth=[{script}]")) }
+        if !cfg!(whole) && std::path::Path::new(&script).is_file() { chain.push(format!("vapoursynth=[{script}]")) }
         chain.join(",")
     }
 

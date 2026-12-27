@@ -20,6 +20,7 @@ mod stereo;
 mod subs;
 mod subtools;
 mod thumbs;
+mod tools;
 mod video;
 
 use lang::{tr, trf};
@@ -29,7 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use topplayer_core::{Desktop, Event, Player};
+use topplayer_core::{Event, Player};
 use topplayer_vr::{AnaglyphColors, AnaglyphStyle, Camera, Layout, Lens, Output, Projection, Settings, from_name};
 
 slint::include_modules!();
@@ -267,6 +268,8 @@ impl App {
         } else if key.starts_with("vf.") {
             if key == "vf.script" && !value.is_empty() && !Path::new(&value).is_file() {
                 self.say(trf("There is no file {}", &[&value]));
+            } else if cfg!(whole) && key == "vf.script" && !value.is_empty() {
+                self.say(tr("VapourSynth scripts need TopPlayer from a package, not the single file"));
             }
             self.apply_filters();
         } else if key.starts_with("af.") {
@@ -1569,6 +1572,7 @@ impl State {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tools::stand_in();
     let mut files = Vec::new();
     let (mut shot_path, mut script, mut mpv_options) = (None, Vec::new(), Vec::new());
     let mut alone = false;
@@ -1867,13 +1871,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 })
             };
-            let display = a.ui.upgrade().and_then(|ui| ui.window().with_winit_window(|w| w.display_handle().map(|d| d.as_raw()).ok())?);
-            let desktop = match display {
-                Some(RawDisplayHandle::Wayland(d)) => Desktop::Wayland(d.display.as_ptr()),
-                Some(RawDisplayHandle::Xlib(d)) => d.display.map_or(Desktop::Other, |d| Desktop::X11(d.as_ptr())),
-                _ => Desktop::Other,
-            };
-            match unsafe { video::Screen::new(&a.player, *get_proc_address, desktop, redraw) } {
+            match unsafe { video::Screen::new(&a.player, *get_proc_address, redraw) } {
                 Ok(screen) => {
                     *a.screen.borrow_mut() = Some(screen);
                     later(|app| {
