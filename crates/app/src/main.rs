@@ -1,8 +1,14 @@
+// No console window on Windows. See system::console.
+#![cfg_attr(not(test), windows_subsystem = "windows")]
+
 mod actions;
+mod address;
 mod desktop;
+#[cfg(target_os = "linux")]
 mod drop;
 mod export;
 mod eyes;
+#[cfg_attr(not(target_os = "linux"), path = "hdr_none.rs")]
 mod hdr;
 mod history;
 mod info;
@@ -12,19 +18,22 @@ mod lists;
 #[macro_use]
 mod look;
 mod menu;
-mod mpris;
+#[cfg_attr(target_os = "linux", path = "mpris.rs")]
+mod media;
 mod online;
 mod options;
 mod pad;
 mod stereo;
 mod subs;
 mod subtools;
+mod system;
 mod thumbs;
 mod tools;
 mod video;
 
 use lang::{tr, trf};
-use slint::winit_030::{WinitWindowAccessor, winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle}};
+#[cfg(target_os = "linux")]
+use slint::winit_030::{WinitWindowAccessor, winit};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -78,7 +87,7 @@ struct State {
     playing_file: String,
     show_facts: bool,
     prompt: Ask,
-    awake: Option<std::process::Child>,
+    awake: Option<system::Awake>,
     filter: String,
     vr: Settings,
     full_eyes: Option<bool>,
@@ -102,8 +111,8 @@ struct App {
     subtools: Subtitles,
     editor: RefCell<subtools::Editor>,
     second: RefCell<Option<desktop::Second>>,
-    desktop: Option<std::sync::mpsc::Sender<mpris::Now>>,
-    told: RefCell<mpris::Now>,
+    desktop: Option<std::sync::mpsc::Sender<media::Now>>,
+    told: RefCell<media::Now>,
     config: PathBuf,
     data: PathBuf,
     player: Player,
@@ -293,7 +302,7 @@ impl App {
                 }
                 "shaders" => self.set("glsl-shaders", &value),
                 "pictures" => {
-                    let folder = if value.is_empty() { std::env::var("HOME").unwrap_or_default() + "/Pictures/TopPlayer" } else { value };
+                    let folder = if value.is_empty() { system::home().join("Pictures").join("TopPlayer").to_string_lossy().into_owned() } else { value };
                     self.set("screenshot-directory", &folder);
                 }
                 "shuffle" | "repeat" => {
@@ -530,15 +539,9 @@ impl App {
     fn stay_awake(&self, playing: bool) {
         let want = playing && self.shot_path.is_none() && self.on("stay-awake") && self.source().0 > 0;
         let mut s = self.state.borrow_mut();
-        match (&mut s.awake, want) {
-            (None, true) => {
-                s.awake = std::process::Command::new("systemd-inhibit").args(["--what=idle:sleep", "--who=TopPlayer", "--why=Playing a video", "sleep", "infinity"]).stderr(std::process::Stdio::null()).spawn().ok();
-            }
-            (Some(child), false) => {
-                child.kill().ok();
-                child.wait().ok();
-                s.awake = None;
-            }
+        match (&s.awake, want) {
+            (None, true) => s.awake = Some(system::Awake::new()),
+            (Some(_), false) => s.awake = None,
             _ => {}
         }
     }
@@ -661,7 +664,7 @@ impl App {
             self.state.borrow_mut().power = None;
             self.remember();
             if self.shot_path.is_none() {
-                std::process::Command::new("systemctl").arg(what).spawn().ok();
+                system::power(what);
             }
         }
     }
@@ -670,7 +673,7 @@ impl App {
     fn tell_desktop(&self, playing: bool, idle: bool, position: f64, seconds: f64) {
         let Some(desktop) = &self.desktop else { return };
         let p = &self.player;
-        let new = mpris::Now {
+        let new = media::Now {
             status: if playing { "Playing" } else if idle { "Stopped" } else { "Paused" },
             path: self.playing_path(),
             title: p.get("metadata/by-key/title").unwrap_or_else(|| self.playing_title()),
@@ -830,7 +833,11 @@ impl App {
         let plain = !matches!(self.state.borrow().vr.output, Output::Anaglyph(..)) && self.opt("opacity") == "100";
         let mut found = None;
         if film && plain && choice != "off" && let Some(screen) = self.screen.borrow_mut().as_mut() && !screen.has_headset() {
+            #[cfg(not(target_os = "linux"))]
+            let place = || None;
+            #[cfg(target_os = "linux")]
             let place = || {
+                use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
                 ui.window().with_winit_window(|w| match (w.display_handle().ok()?.as_raw(), w.window_handle().ok()?.as_raw()) {
                     (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) => Some(hdr::Place { display: d.display.as_ptr(), surface: w.surface.as_ptr() }),
                     _ => None,
@@ -1293,7 +1300,7 @@ impl App {
             }
             "contact-sheet" => {
                 let file = self.state.borrow().playing_file.clone();
-                let out = self.capture_folder().join(format!("{} sheet.png", title_of(&file).replace('/', "_")));
+                let out = self.capture_folder().join(format!("{} sheet.png", system::file_name(&title_of(&file))));
                 self.say("Making a contact sheet…");
                 std::thread::spawn(move || {
                     let result = thumbs::contact_sheet(&file, &out, 4, 5);
@@ -1454,7 +1461,7 @@ impl App {
             Ask::NewList => self.new_list(text),
             Ask::RenameList => self.rename_list(text),
             Ask::Profile => {
-                let file = self.config.join("profiles").join(format!("{}.toml", text.replace('/', "_")));
+                let file = self.config.join("profiles").join(format!("{}.toml", system::file_name(&text)));
                 // The picture controls are not settings, but a profile keeps them too.
                 let picture: String = PICTURE.iter().map(|k| format!("\"now.{k}\" = \"{}\"\n", self.player.number(k).unwrap_or(0.0))).collect();
                 history::write(&file, &(self.state.borrow().store.export() + &picture));
@@ -1593,6 +1600,7 @@ impl State {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tools::stand_in();
+    system::console();
     let mut files = Vec::new();
     let (mut shot_path, mut script, mut mpv_options) = (None, Vec::new(), Vec::new());
     let mut alone = false;
@@ -1616,15 +1624,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     // Tests keep their settings apart from the real ones.
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    let place = |var: &str, fallback: &str| std::env::var_os(var).map_or_else(|| PathBuf::from(&home).join(fallback), PathBuf::from).join("topplayer");
     let (config, data) = match std::env::var_os("TOPPLAYER_HOME") {
         Some(dir) => (PathBuf::from(&dir), PathBuf::from(&dir)),
         None if shot_path.is_some() => {
             let dir = std::env::temp_dir().join(format!("topplayer-{}", std::process::id()));
             (dir.clone(), dir)
         }
-        None => (place("XDG_CONFIG_HOME", ".config"), place("XDG_DATA_HOME", ".local/share")),
+        None => system::folders(),
     };
     let store = options::Store::load(config.join("settings.toml"));
     let history = history::History::load(data.join("history.toml"));
@@ -1632,7 +1638,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let real = shot_path.is_none() || std::env::var_os("TOPPLAYER_HOME").is_some();
     if !files.is_empty() && !alone && shot_path.is_none() && store.get("one-window") == "yes" {
         let full: Vec<String> = files.iter().map(|f| if f.contains("://") { f.clone() } else { std::path::absolute(f).map_or(f.clone(), |p| p.to_string_lossy().into_owned()) }).collect();
-        if mpris::hand_over(&full) {
+        if media::hand_over(&full) {
             return Ok(());
         }
     }
@@ -1675,7 +1681,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         subtools: Subtitles::new()?,
         editor: Default::default(),
         second: RefCell::new(None),
-        desktop: (real && store.get("media-keys") == "yes").then(mpris::start),
+        desktop: (real && store.get("media-keys") == "yes").then(media::start),
         told: Default::default(),
         hdr_peak: Cell::new(None),
         hdr_refused: Cell::new(false),

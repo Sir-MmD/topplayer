@@ -222,6 +222,13 @@ unsafe extern "C" fn load(ctx: *mut c_void, name: *const c_char) -> *mut c_void 
     unsafe { (*ctx.cast::<Loader>())(CStr::from_ptr(name)).cast_mut() }
 }
 
+fn number(file: Option<&std::fs::File>) -> c_int {
+    #[cfg(unix)]
+    return file.map_or(-1, std::os::fd::AsRawFd::as_raw_fd);
+    #[cfg(not(unix))]
+    file.map_or(-1, |_| -1)
+}
+
 impl Video {
     /// `on_frame` runs on an mpv thread when a redraw is needed. `chip` is the device file of the
     /// graphics chip that draws. Intel and AMD decoders need it to show frames without copying.
@@ -230,7 +237,7 @@ impl Video {
     /// An OpenGL context must be current, and stay current for every later call and for drop.
     pub unsafe fn new(player: &Player, mut loader: Loader, chip: Option<std::fs::File>, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let mut init = sys::mpv_opengl_init_params { get_proc_address: Some(load), get_proc_address_ctx: (&raw mut loader).cast() };
-        let mut drm = sys::mpv_opengl_drm_params_v2 { fd: -1, crtc_id: -1, connector_id: -1, atomic_request_ptr: null_mut(), render_fd: chip.as_ref().map_or(-1, |c| std::os::fd::AsRawFd::as_raw_fd(c)) };
+        let mut drm = sys::mpv_opengl_drm_params_v2 { fd: -1, crtc_id: -1, connector_id: -1, atomic_request_ptr: null_mut(), render_fd: number(chip.as_ref()) };
         let mut params = [
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE, c"opengl".as_ptr().cast_mut().cast()),
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, (&raw mut init).cast()),

@@ -46,7 +46,7 @@ impl App {
     }
 
     fn out_name(&self, file: &str, note: &str, ending: &str) -> PathBuf {
-        let base = self.capture_folder().join(format!("{}{note}", title_of(file).replace('/', "_")));
+        let base = self.capture_folder().join(format!("{}{note}", crate::system::file_name(&title_of(file))));
         (1..).map(|n| PathBuf::from(format!("{}{}.{ending}", base.display(), if n == 1 { String::new() } else { format!(" ({n})") }))).find(|p| !p.exists()).unwrap_or(base)
     }
 

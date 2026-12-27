@@ -73,7 +73,7 @@ pub fn record(path: &str, length: Duration, out: &Path) -> Result<(), String> {
 
 impl App {
     fn gather(&self, paths: &[String]) -> (Vec<Entry>, usize) {
-        let paths: Vec<String> = paths.iter().map(|p| crate::drop::path_of(p)).collect();
+        let paths: Vec<String> = paths.iter().map(|p| crate::address::path_of(p)).collect();
         let whole = self.on("folder") && paths.len() == 1 && Path::new(&paths[0]).is_file();
         if whole && let Ok(full) = std::path::absolute(&paths[0]) && let Some(folder) = full.parent() {
             let all = expand(&folder.to_string_lossy());
@@ -311,7 +311,7 @@ impl App {
             if !path.contains("://") {
                 out.push(item("Show in its folder", "", false, move |a: &Rc<App>| {
                     if let Some(folder) = Path::new(&path).parent().filter(|_| a.shot_path.is_none()) {
-                        std::process::Command::new("xdg-open").arg(folder).spawn().ok();
+                        crate::system::open_folder(folder);
                     }
                 }));
             }
@@ -371,7 +371,7 @@ impl App {
 
     pub fn tv_choices(&self) -> Vec<Item> {
         let own = self.opt("channels");
-        let home = std::env::var("HOME").unwrap_or_default();
+        let home = crate::system::home().to_string_lossy().into_owned();
         let files = if own.is_empty() { vec![format!("{home}/.config/mpv/channels.conf"), format!("{home}/.mpv/channels.conf")] } else { vec![own] };
         let found = files.iter().find_map(|f| Some((f.clone(), std::fs::read_to_string(f).ok()?)));
         let Some((file, text)) = found else {
@@ -439,7 +439,7 @@ impl App {
 
     pub fn record_now(&self, path: String, title: &str, length: Duration) {
         let stamp = Local::now().format("%Y-%m-%d %H.%M");
-        let out: PathBuf = self.capture_folder().join(format!("{} {stamp}.mkv", title.replace('/', "_")));
+        let out: PathBuf = self.capture_folder().join(format!("{} {stamp}.mkv", crate::system::file_name(&title)));
         self.say(trf("Recording {}", &[title]));
         std::thread::spawn(move || {
             let result = record(&path, length, &out);

@@ -270,7 +270,14 @@ impl Screen {
     }
 }
 
+/// Only Linux needs to be told which chip draws.
+#[cfg(not(target_os = "linux"))]
+fn chip() -> Option<std::fs::File> {
+    None
+}
+
 /// The device file of the graphics chip behind the current GL context.
+#[cfg(target_os = "linux")]
 fn chip() -> Option<std::fs::File> {
     use khronos_egl as egl;
     use std::ffi::{CStr, c_char, c_void};

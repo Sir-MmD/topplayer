@@ -6,6 +6,7 @@ use slint::ComponentHandle;
 use slint::winit_030::{WinitWindowAccessor, winit};
 use topplayer_core::Player;
 
+#[cfg(target_os = "linux")]
 /// Ask KWin to keep our windows above others, since Wayland has no request for it.
 fn keep_above(on: bool) -> zbus::Result<()> {
     let name = format!("topplayer{}", std::process::id());
@@ -20,8 +21,9 @@ fn keep_above(on: bool) -> zbus::Result<()> {
     Ok(())
 }
 
+#[cfg(target_os = "linux")]
 pub fn on_wayland() -> bool {
-    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
+    cfg!(target_os = "linux") && std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
 }
 
 /// The same file on another sound device, kept in step with the main player.
@@ -43,6 +45,7 @@ impl App {
     pub fn set_on_top(&self, on: bool) {
         let Some(ui) = self.ui.upgrade() else { return };
         ui.set_on_top(on);
+        #[cfg(target_os = "linux")]
         if on_wayland() {
             std::thread::spawn(move || {
                 if let Err(e) = keep_above(on) && on {
@@ -151,12 +154,15 @@ impl App {
     /// Accept files dragged from other programs.
     pub fn watch_drops(&self) {
         use slint::winit_030::EventResult;
-        use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
         let Some(ui) = self.ui.upgrade() else { return };
-        let display = ui.window().with_winit_window(|w| w.display_handle().map(|d| d.as_raw()).ok()).flatten();
-        if let Some(RawDisplayHandle::Wayland(d)) = display {
-            unsafe { crate::drop::listen(d.display.as_ptr()) };
-            return;
+        #[cfg(target_os = "linux")]
+        {
+            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+            let display = ui.window().with_winit_window(|w| w.display_handle().map(|d| d.as_raw()).ok()).flatten();
+            if let Some(RawDisplayHandle::Wayland(d)) = display {
+                unsafe { crate::drop::listen(d.display.as_ptr()) };
+                return;
+            }
         }
         ui.window().on_winit_window_event(|_, event| {
             use winit::event::WindowEvent;

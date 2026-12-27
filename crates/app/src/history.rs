@@ -19,11 +19,13 @@ pub struct History {
 /// Write a private file beside the old one, then swap, so a crash cannot leave half a file.
 pub fn write(path: &Path, text: &str) {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     let save = || -> std::io::Result<()> {
         std::fs::create_dir_all(path.parent().unwrap_or(path))?;
         let part = path.with_extension("part");
-        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?.write_all(text.as_bytes())?;
+        let mut how = std::fs::OpenOptions::new();
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut how, 0o600);
+        how.write(true).create(true).truncate(true).open(&part)?.write_all(text.as_bytes())?;
         std::fs::rename(part, path)
     };
     if let Err(e) = save() {

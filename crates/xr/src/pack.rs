@@ -128,15 +128,15 @@ pub fn shrink(gl: &glow::Context, texture: glow::Texture) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
 
     /// There and back must give the same picture, also for odd sizes.
     #[test]
     fn frames_survive_packing() {
-        let egl = unsafe { crate::Egl::load_required() }.unwrap();
-        let share = crate::Share::on_every_chip(&std::sync::Arc::new(egl)).pop().expect("a graphics chip");
+        let egl = unsafe { crate::graphics::Egl::load_required() }.unwrap();
+        let share = crate::Share::everywhere(&std::sync::Arc::new(egl)).pop().expect("a graphics chip");
         let gl = share.enter().unwrap();
         for (w, h) in [(640usize, 360usize), (641, 361)] {
             let wave = |x: usize, y: usize, a: f32, b: f32| ((x as f32 * a + y as f32 * b).sin() * 100.0 + 128.0) as u8;

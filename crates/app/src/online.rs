@@ -110,11 +110,11 @@ pub fn find_subtitles(address: &str, key: &str, languages: &str, name: &str, has
         return Err("add your free OpenSubtitles key in Preferences, Subtitle tools".into());
     }
     let languages = languages.replace(' ', "").to_lowercase();
-    let mut query = format!("languages={}", crate::drop::encode(&languages).replace("%2C", ","));
+    let mut query = format!("languages={}", crate::address::encode(&languages).replace("%2C", ","));
     if let Some(h) = hash {
         query += &format!("&moviehash={h}");
     }
-    query += &format!("&query={}", crate::drop::encode(&name.to_lowercase()).replace('/', "%2F"));
+    query += &format!("&query={}", crate::address::encode(&name.to_lowercase()).replace('/', "%2F"));
     let reply = read_json(&curl(&format!("{address}/subtitles?{query}"), "GET", &[format!("Api-Key: {key}"), "Accept: application/json".into()], None)?)?;
     let mut out: Vec<Found> = reply["data"].as_array().into_iter().flatten().filter_map(|item| {
         let a = &item["attributes"];
@@ -230,7 +230,7 @@ pub fn folder(address: &str) -> Result<Vec<Entry>> {
         // Only what is directly inside, so links to the parent or to sort orders are left out.
         let inside = full.strip_prefix(&here).or_else(|| bare(&full).strip_prefix(&bare(&here)).map(|_| &full[full.trim_end_matches('/').rfind('/').map_or(0, |i| i + 1)..]));
         let Some(inside) = inside.filter(|n| !n.trim_end_matches('/').is_empty() && !n.starts_with(['?', '#', '.']) && !n.trim_end_matches('/').contains('/')) else { continue };
-        let title = crate::drop::path_of(&format!("file:///{}", inside.trim_end_matches('/')))[1..].to_string();
+        let title = crate::address::decode(inside.trim_end_matches('/'));
         if (inside.ends_with('/') || is_media(&title)) && !out.iter().any(|e| e.path == format!("{here}{inside}")) {
             out.push(Entry { title: if inside.ends_with('/') { title + "/" } else { title }, ..Entry::new(format!("{here}{inside}")) });
         }
@@ -266,7 +266,7 @@ fn listing(text: &str) -> Vec<String> {
                 rest = &rest[rest.find(' ')?..];
             }
             let name = rest.trim_start().split(" -> ").next().unwrap_or("");
-            (!name.is_empty() && name != "." && name != "..").then(|| crate::drop::encode(name) + if row.starts_with('d') { "/" } else { "" })
+            (!name.is_empty() && name != "." && name != "..").then(|| crate::address::encode(name) + if row.starts_with('d') { "/" } else { "" })
         })
         .collect()
 }

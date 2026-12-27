@@ -8,5 +8,11 @@ license.workspace = true
 [dependencies]
 glow.workspace = true
 topplayer-vr.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
 openxr = { version = "0.21", default-features = false, features = ["loaded"] }
 khronos-egl = { version = "6", features = ["dynamic"] }
+
+[target.'cfg(windows)'.dependencies]
+openxr = { version = "0.21", default-features = false, features = ["linked"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_OpenGL", "Win32_System_LibraryLoader", "Win32_UI_WindowsAndMessaging"] }

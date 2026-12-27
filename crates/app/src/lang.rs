@@ -28,8 +28,7 @@ pub fn trf(text: &str, values: &[&str]) -> String {
 
 /// Switch language. `auto` follows the system; a file named CODE.toml in `folder` wins over ours.
 pub fn load(code: &str, folder: &Path) {
-    let system = || ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty())).unwrap_or_default();
-    let code = if code == "auto" { system().split(['_', '.']).next().unwrap_or("").to_string() } else { code.to_string() };
+    let code = if code == "auto" { crate::system::language().split(['_', '-', '.']).next().unwrap_or("").to_string() } else { code.to_string() };
     let own = std::fs::read_to_string(folder.join(format!("{code}.toml"))).ok();
     let text = own.or_else(|| BUILT_IN.iter().find(|b| b.0 == code).map(|b| b.1.to_string()));
     let words = text.and_then(|t| toml::from_str(&t).map_err(|e| eprintln!("Language {code}: {e}")).ok());

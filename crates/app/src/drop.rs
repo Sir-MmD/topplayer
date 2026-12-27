@@ -3,6 +3,7 @@
 //! The window library handles this on X11 only, so on Wayland we listen on the same connection
 //! with our own data device.
 
+use crate::address::path_of;
 use crate::later;
 use std::io::Read;
 use std::os::fd::{AsFd, FromRawFd, OwnedFd};
@@ -11,24 +12,6 @@ use wayland_client::protocol::{wl_data_device, wl_data_device_manager::{DndActio
 use wayland_client::{Connection, Dispatch, Proxy, QueueHandle, delegate_noop, event_created_child};
 
 const FILES: &str = "text/uri-list";
-
-/// A file path from a `file://` address; other addresses stay as they are.
-pub fn path_of(uri: &str) -> String {
-    let Some(rest) = uri.strip_prefix("file://") else { return uri.to_string() };
-    let rest = &rest[rest.find('/').unwrap_or(0)..];
-    let (mut out, bytes, mut i) = (Vec::new(), rest.as_bytes(), 0);
-    while i < bytes.len() {
-        let hex = (bytes[i] == b'%').then(|| rest.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())).flatten();
-        out.push(hex.unwrap_or(bytes[i]));
-        i += if hex.is_some() { 3 } else { 1 };
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
-/// Percent-encode a path for an address.
-pub fn encode(path: &str) -> String {
-    path.bytes().map(|b| if b.is_ascii_alphanumeric() || b"/-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
 
 fn paths(list: &str) -> Vec<String> {
     list.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')).map(path_of).collect()
@@ -157,7 +140,5 @@ mod tests {
     #[test]
     fn addresses() {
         assert_eq!(paths("# comment\r\nfile:///v/My%20film%20%C3%BC.mkv\r\nhttp://a/b%20c\r\n"), ["/v/My film ü.mkv", "http://a/b%20c"]);
-        assert_eq!(path_of("file://host/v/100%.mkv"), "/v/100%.mkv");
-        assert_eq!(path_of(&format!("file://{}", encode("/v/ü 1%.mkv"))), "/v/ü 1%.mkv");
     }
 }

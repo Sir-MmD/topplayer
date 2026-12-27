@@ -116,7 +116,7 @@ impl Player {
         later(move |a| a.run(&["seek", &(microseconds as f64 / 1e6).to_string(), "absolute+exact"]));
     }
     fn open_uri(&self, uri: String) {
-        later(move |a| a.open(vec![crate::drop::path_of(&uri)]));
+        later(move |a| a.open(vec![crate::address::path_of(&uri)]));
     }
     #[zbus(signal)]
     async fn seeked(emitter: &zbus::object_server::SignalEmitter<'_>, position: i64) -> zbus::Result<()>;
@@ -137,7 +137,7 @@ impl Player {
         put("mpris:trackid", Value::from(ObjectPath::from_static_str_unchecked("/topplayer/current")));
         put("xesam:title", Value::from(now.title.clone()));
         put("mpris:length", Value::from((now.seconds * 1e6) as i64));
-        put("xesam:url", Value::from(if now.path.contains("://") { now.path.clone() } else { format!("file://{}", crate::drop::encode(&now.path)) }));
+        put("xesam:url", Value::from(if now.path.contains("://") { now.path.clone() } else { format!("file://{}", crate::address::encode(&now.path)) }));
         if !now.artist.is_empty() {
             put("xesam:artist", Value::from(vec![now.artist.clone()]));
         }

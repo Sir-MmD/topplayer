@@ -8,18 +8,21 @@
 //! there, and a third one brings the frames over through main memory.
 
 use glow::HasContext;
-use khronos_egl as egl;
 use openxr as xr;
-use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TrySendError, channel, sync_channel};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use topplayer_vr::{EyeView, Projection, Renderer, Settings};
 
+#[cfg_attr(windows, path = "wgl.rs")]
+#[cfg_attr(not(windows), path = "egl.rs")]
+mod graphics;
 mod pack;
 
-type Egl = egl::DynamicInstance<egl::EGL1_4>;
+pub use graphics::Window;
+use graphics::Share;
+
 type Result<T> = std::result::Result<T, String>;
 
 fn text(e: impl std::fmt::Display) -> String {
@@ -88,101 +91,6 @@ impl Scene {
     }
 }
 
-/// The window's GL connection, to draw while the window itself is hidden.
-pub struct Window {
-    egl: Arc<Egl>,
-    display: egl::Display,
-    context: egl::Context,
-    draw: Option<egl::Surface>,
-    read: Option<egl::Surface>,
-}
-
-impl Window {
-    /// The connection that is current now. Nothing when the window does not use EGL.
-    pub fn current() -> Option<Self> {
-        let egl = Arc::new(unsafe { Egl::load_required() }.ok()?);
-        let (display, context) = (egl.get_current_display()?, egl.get_current_context()?);
-        Some(Self { display, context, draw: egl.get_current_surface(egl::DRAW), read: egl.get_current_surface(egl::READ), egl })
-    }
-
-    /// Run something with this connection current, on the thread it came from, and put back what was current before.
-    pub fn run<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
-        let egl = &self.egl;
-        let before = egl.get_current_context();
-        if before == Some(self.context) {
-            return Some(work());
-        }
-        let surfaces = (egl.get_current_surface(egl::DRAW), egl.get_current_surface(egl::READ));
-        // The window's surface may be gone while it is hidden.
-        if egl.make_current(self.display, self.draw, self.read, Some(self.context)).is_err() {
-            egl.make_current(self.display, None, None, Some(self.context)).ok()?;
-        }
-        let result = work();
-        egl.make_current(self.display, surfaces.0, surfaces.1, before).ok();
-        Some(result)
-    }
-}
-
-/// A context for one thread, with all that is needed to make more like it.
-struct Share {
-    egl: Arc<Egl>,
-    display: egl::Display,
-    config: egl::Config,
-    context: egl::Context,
-}
-unsafe impl Send for Share {}
-
-impl Share {
-    /// A further context that shares textures with `with`.
-    fn new(egl: &Arc<Egl>, display: egl::Display, config: egl::Config, with: Option<egl::Context>) -> Result<Self> {
-        const CONTEXT_MINOR: egl::Int = 0x30FB;
-        egl.bind_api(egl::OPENGL_API).map_err(text)?;
-        // Headset software needs a recent desktop context to exchange images.
-        let context = egl.create_context(display, config, with, &[egl::CONTEXT_CLIENT_VERSION, 4, CONTEXT_MINOR, 3, egl::NONE]).map_err(text)?;
-        Ok(Self { egl: egl.clone(), display, config, context })
-    }
-
-    /// One context on every graphics chip in this computer.
-    fn on_every_chip(egl: &Arc<Egl>) -> Vec<Self> {
-        type QueryDevices = extern "system" fn(i32, *mut *mut c_void, *mut i32) -> u32;
-        type PlatformDisplay = extern "system" fn(u32, *mut c_void, *const i32) -> *mut c_void;
-        const PLATFORM_DEVICE: u32 = 0x313F;
-        let (Some(query), Some(open)) = (egl.get_proc_address("eglQueryDevicesEXT"), egl.get_proc_address("eglGetPlatformDisplayEXT")) else { return Vec::new() };
-        let (query, open) = unsafe { (std::mem::transmute::<extern "system" fn(), QueryDevices>(query), std::mem::transmute::<extern "system" fn(), PlatformDisplay>(open)) };
-        let (mut devices, mut count) = ([std::ptr::null_mut(); 16], 0);
-        query(16, devices.as_mut_ptr(), &mut count);
-        devices[..count.clamp(0, 16) as usize]
-            .iter()
-            .filter_map(|device| {
-                let display = open(PLATFORM_DEVICE, *device, std::ptr::null());
-                if display.is_null() {
-                    return None;
-                }
-                let display = unsafe { egl::Display::from_ptr(display) };
-                egl.initialize(display).ok()?;
-                let config = egl.choose_first_config(display, &[egl::SURFACE_TYPE, egl::PBUFFER_BIT, egl::RENDERABLE_TYPE, egl::OPENGL_BIT, egl::NONE]).ok()??;
-                Self::new(egl, display, config, None).ok()
-            })
-            .collect()
-    }
-
-    fn enter(&self) -> Result<glow::Context> {
-        self.egl.bind_api(egl::OPENGL_API).map_err(text)?;
-        self.egl.make_current(self.display, None, None, Some(self.context)).map_err(text)?;
-        Ok(unsafe { glow::Context::from_loader_function(|s| self.egl.get_proc_address(s).map_or(std::ptr::null(), |p| p as *const _)) })
-    }
-
-    fn leave(&self) {
-        self.egl.make_current(self.display, None, None, None).ok();
-    }
-}
-
-impl Drop for Share {
-    fn drop(&mut self) {
-        self.egl.destroy_context(self.display, self.context).ok();
-    }
-}
-
 /// Unpack frames on the headset's chip, away from the thread that must not be late.
 fn carry(share: &Share, scene: &Mutex<Scene>, post: &Receiver<Parcel>, empties: &Sender<Vec<u8>>) -> Result<()> {
     let gl = share.enter()?;
@@ -239,10 +147,7 @@ pub struct Headset {
 impl Headset {
     /// Start showing. The window's GL context must be current. `tell` runs on the headset's thread.
     pub fn start(window: &Window, tell: impl Fn(Event) + Send + 'static) -> Result<Self> {
-        let Window { egl, display, context, .. } = window;
-        let id = egl.query_context(*display, *context, egl::CONFIG_ID).map_err(text)?;
-        let config = egl.choose_first_config(*display, &[egl::CONFIG_ID, id, egl::NONE]).map_err(text)?.ok_or("no matching EGL setup")?;
-        let share = Share::new(egl, *display, config, Some(*context))?;
+        let share = window.share()?;
         let (scene, stop) = (Arc::new(Mutex::new(Scene { look: (Settings::default(), 16.0 / 9.0, 70.0), ..Default::default() })), Arc::new(AtomicBool::new(false)));
         let (give_back, empties) = channel();
         let thread = {
@@ -415,40 +320,10 @@ impl Target {
     }
 }
 
-/// Open a session on our EGL context. The bindings have no call for this pair of extensions.
-fn open(instance: &xr::Instance, system: xr::SystemId, share: &Share) -> Result<(xr::Session<xr::OpenGL>, xr::FrameWaiter, xr::FrameStream<xr::OpenGL>)> {
-    // The runtime insists on being asked, and refuses the session otherwise.
-    instance.graphics_requirements::<xr::OpenGL>(system).map_err(text)?;
-    let library = unsafe { libloading() }?;
-    let binding = xr::sys::GraphicsBindingEGLMNDX { ty: xr::sys::GraphicsBindingEGLMNDX::TYPE, next: std::ptr::null(), get_proc_address: Some(library), display: share.display.as_ptr(), config: share.config.as_ptr(), context: share.context.as_ptr() };
-    let info = xr::sys::SessionCreateInfo { ty: xr::sys::SessionCreateInfo::TYPE, next: (&raw const binding).cast(), create_flags: Default::default(), system_id: system };
-    let mut raw = <xr::sys::Session as xr::sys::Handle>::NULL;
-    let code = unsafe { (instance.fp().create_session)(instance.as_raw(), &info, &mut raw) };
-    if code.into_raw() < 0 {
-        return Err(format!("the headset software refused this graphics card connection ({code})"));
-    }
-    Ok(unsafe { xr::Session::from_raw(instance.clone(), raw, Box::new(())) })
-}
-
-/// The address of EGL's own function lookup.
-unsafe fn libloading() -> Result<xr::sys::pfn::EglGetProcAddressMNDX> {
-    unsafe extern "C" {
-        fn dlopen(name: *const std::ffi::c_char, flags: i32) -> *mut c_void;
-        fn dlsym(library: *mut c_void, name: *const std::ffi::c_char) -> *mut c_void;
-    }
-    const RTLD_NOW: i32 = 2;
-    let f = unsafe { dlsym(dlopen(c"libEGL.so.1".as_ptr(), RTLD_NOW), c"eglGetProcAddress".as_ptr()) };
-    if f.is_null() { Err("EGL is missing".into()) } else { Ok(unsafe { std::mem::transmute::<*mut c_void, xr::sys::pfn::EglGetProcAddressMNDX>(f) }) }
-}
-
 fn connect(share: &Share, scene: &Arc<Mutex<Scene>>, stop: &AtomicBool, tell: &impl Fn(Event), empties: &Sender<Vec<u8>>) -> Result<()> {
-    let entry = unsafe { xr::Entry::load() }.map_err(|_| "OpenXR is not installed (package openxr)")?;
+    let entry = graphics::entry()?;
     let offered = entry.enumerate_extensions().map_err(|_| "no headset software is running, such as SteamVR, Monado or WiVRn")?;
-    if !offered.khr_opengl_enable || !offered.mndx_egl_enable {
-        return Err("this headset software cannot take pictures from OpenGL through EGL. Monado and WiVRn can".into());
-    }
-    let mut want = xr::ExtensionSet::default();
-    (want.khr_opengl_enable, want.mndx_egl_enable) = (true, true);
+    let want = graphics::extensions(&offered)?;
     let app = xr::ApplicationInfo { application_name: "TopPlayer", application_version: 1, engine_name: "TopPlayer", engine_version: 1, api_version: xr::Version::new(1, 0, 0) };
     let instance = entry.create_instance(&app, &want, &[]).map_err(|e| format!("the headset software did not start ({e})"))?;
     let system = instance.system(xr::FormFactor::HEAD_MOUNTED_DISPLAY).map_err(|_| "no headset is connected")?;
@@ -457,10 +332,10 @@ fn connect(share: &Share, scene: &Arc<Mutex<Scene>>, stop: &AtomicBool, tell: &i
         return done;
     }
     // The window's graphics chip is not the headset's. Look for the right one.
-    for other in Share::on_every_chip(&share.egl) {
+    for other in share.on_every_chip() {
         let start = || {
             let (post, parcels) = sync_channel(1);
-            let helper = Share::new(&other.egl, other.display, other.config, Some(other.context))?;
+            let helper = other.another()?;
             let (inner, empties) = (scene.clone(), empties.clone());
             std::thread::Builder::new()
                 .name("headset frames".into())
@@ -494,7 +369,7 @@ fn run(instance: &xr::Instance, system: xr::SystemId, name: &str, share: &Share,
         Err(e) => return Some(Err(e)),
     };
     let result = (|| {
-        let session = open(instance, system, share)?;
+        let session = graphics::open(instance, system, share)?;
         let shapes = instance.enumerate_view_configuration_views(system, xr::ViewConfigurationType::PRIMARY_STEREO).map_err(text)?;
         let eyes = shapes.iter().take(2).map(|v| Target::new(&session.0, v.recommended_image_rect_width, v.recommended_image_rect_height)).collect::<Result<Vec<_>>>()?;
         let fbo = unsafe { gl.create_framebuffer() }?;
