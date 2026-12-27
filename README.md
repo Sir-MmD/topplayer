@@ -24,7 +24,7 @@ Version **0.1.0**. Each file holds everything it needs: nothing to install, no c
 
 | | Platform | Processor | Download | Size |
 |:-:|---|---|---|--:|
-| <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | Intel, AMD (x86-64) | [topplayer-0.1.0-linux-x86_64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-linux-x86_64) | 108 MB |
+| <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | Intel, AMD (x86-64) | [topplayer-0.1.0-linux-x86_64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-linux-x86_64) | 109 MB |
 | <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | ARM64 | [topplayer-0.1.0-linux-aarch64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-linux-aarch64) | 96 MB |
 | <img src="docs/icons/windows.svg" width="24" alt=""> | **Windows 10, 11** | Intel, AMD (x86-64) | [topplayer-0.1.0-windows-x86_64.exe](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-windows-x86_64.exe) | 68 MB |
 | <img src="docs/icons/windows.svg" width="24" alt=""> | **Windows 11** | ARM64 | [topplayer-0.1.0-windows-aarch64.exe](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-windows-aarch64.exe) | 53 MB |
