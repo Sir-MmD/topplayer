@@ -8,7 +8,7 @@ mod detect;
 mod render;
 
 pub use anaglyph::{AnaglyphColors, AnaglyphStyle, matrices};
-pub use detect::{Detected, from_name};
+pub use detect::{Detected, Tags, from_name};
 pub use render::Renderer;
 
 /// How the picture is wrapped around the viewer.

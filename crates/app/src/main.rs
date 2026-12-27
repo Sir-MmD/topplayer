@@ -14,6 +14,7 @@ mod mpris;
 mod online;
 mod options;
 mod pad;
+mod stereo;
 mod subs;
 mod subtools;
 mod thumbs;
@@ -53,6 +54,10 @@ struct State {
     item: Option<usize>,
     /// Decode on the processor for now, whatever the setting says.
     soft: bool,
+    /// The format found in the name or the file itself.
+    guess: topplayer_vr::Detected,
+    /// mpv draws the subtitles once per eye.
+    per_eye: bool,
     /// Files from the command line, opened once the window can draw.
     waiting: Vec<String>,
     store: options::Store,
@@ -309,7 +314,21 @@ impl App {
             d => format!("{d}-copy"),
         };
         self.set("hwdec", &copy);
-        self.set("vf", &chain);
+        let (per_eye, layout) = {
+            let s = self.state.borrow();
+            (s.per_eye, s.vr.layout)
+        };
+        let eyes = if per_eye {
+            let (w, h) = self.source();
+            let (mode, cell) = if layout == Layout::SideBySide { ("sbs2l", w as f32 / 2.0 / h as f32) } else { ("ab2l", w as f32 * 2.0 / h as f32) };
+            // Half-width eyes are stretched later. The pixel shape makes mpv draw its text narrow to match.
+            self.set("sub-ass-video-aspect-override", &(cell / self.eye_aspect()).clamp(0.1, 10.0).to_string());
+            format!("format=stereo-in={mode}")
+        } else {
+            self.set("sub-ass-video-aspect-override", "0");
+            String::new()
+        };
+        self.set("vf", &[chain.as_str(), &eyes].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(","));
     }
 
     fn show_prefs(&self) {
@@ -384,6 +403,7 @@ impl App {
         let path = self.player.get("path").unwrap_or_default();
         let size = self.source();
         let detect = self.on("vr-detect");
+        self.state.borrow_mut().guess = Default::default();
         let guess = if detect { from_name(&path, (size.0 > 0).then_some((size.0 as u32, size.1 as u32))) } else { Default::default() };
         let output = self.opt("vr-output").parse().ok().and_then(|i: usize| outputs().get(i).map(|o| o.1)).unwrap_or_default();
         let angle = self.opt("vr-angle").parse().unwrap_or(90.0);
@@ -395,6 +415,7 @@ impl App {
             s.vr.output = output;
             s.vr.camera = Camera { fov: angle, ..Default::default() };
             s.full_eyes = None;
+            s.guess = guess;
             s.playing_file = path.clone();
             if s.store.get("history") == "yes" {
                 s.history.played(&path);
@@ -405,6 +426,9 @@ impl App {
         if let Some(t) = resume {
             self.run(&["seek", &t.to_string(), "absolute"]);
             self.say(trf("Continuing from {}", &[&clock(t)]));
+        }
+        if detect {
+            self.read_format(path.clone());
         }
         self.learn();
         self.forget_edit_track();
@@ -523,6 +547,9 @@ impl App {
         }
         ui.set_file_title(if idle { String::new() } else { self.playing_title() }.into());
         self.show_badges();
+        if ui.get_vr() && self.styled_subtitles() != self.state.borrow().per_eye && !self.state.borrow().vr.projection.is_vr() {
+            self.vr_changed();
+        }
         ui.set_subtitle(if ui.get_subtitle_mode() > 0 && !self.state.borrow().subtitles_hidden { p.get("sub-text").unwrap_or_default() } else { String::new() }.into());
         let hide: u64 = self.opt("hide-after").parse().unwrap_or(2);
         let mut s = self.state.borrow_mut();
@@ -545,9 +572,15 @@ impl App {
         // mpv fills the whole texture and leaves subtitles to us, so they are not warped.
         self.player.set("keepaspect", if active || !self.on("mpv.keepaspect") { "no" } else { "yes" }).ok();
         let hidden = self.state.borrow().subtitles_hidden;
-        self.player.set("sub-visibility", if active || hidden { "no" } else { "yes" }).ok();
+        // Styled and picture subtitles stay with mpv, which can draw them once for each eye of flat 3D.
+        let per_eye = active && !vr.projection.is_vr() && vr.layout != Layout::Mono && self.styled_subtitles();
+        let was = std::mem::replace(&mut self.state.borrow_mut().per_eye, per_eye);
+        if was || per_eye {
+            self.apply_filters();
+        }
+        self.player.set("sub-visibility", if (active && !per_eye) || hidden { "no" } else { "yes" }).ok();
         ui.set_vr(active);
-        ui.set_subtitle_mode(video::subtitle_mode(&vr));
+        ui.set_subtitle_mode(if per_eye { 0 } else { video::subtitle_mode(&vr) });
         ui.set_subtitle_depth(depth);
         self.show_panels();
         ui.window().request_redraw();
@@ -629,6 +662,12 @@ impl App {
         }
     }
 
+    /// Shape of one eye's picture as it should be seen.
+    fn eye_aspect(&self) -> f32 {
+        let s = self.state.borrow();
+        video::eye_aspect(self.player.number("video-params/aspect").unwrap_or(1.0) as f32, s.vr.layout, s.full_eyes)
+    }
+
     fn draw(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         if !ui.get_has_file() {
@@ -636,14 +675,14 @@ impl App {
         }
         let scale = ui.window().scale_factor();
         let source = self.source();
-        let aspect = self.player.number("video-params/aspect").unwrap_or(1.0) as f32;
+        let eye_aspect = self.eye_aspect();
         let s = self.state.borrow();
         let frame = video::Frame {
             area: [ui.get_video_x(), ui.get_video_y(), ui.get_video_w(), ui.get_video_h()].map(|v| v * scale),
             window_height: ui.window().size().height as i32,
             source,
             settings: s.vr,
-            eye_aspect: video::eye_aspect(aspect, s.vr.layout, s.full_eyes),
+            eye_aspect,
         };
         drop(s);
         if let Some(screen) = self.screen.borrow_mut().as_mut() {
@@ -1448,7 +1487,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         told: Default::default(),
         player: player.clone(),
         state: RefCell::new(State {
-            lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, waiting: files,
+            lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, guess: Default::default(), per_eye: false, waiting: files,
             store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), show_facts: false, prompt: Ask::Time, awake: None,
             filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None,
             burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), preview: None,
@@ -1660,6 +1699,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         slint::RenderingState::AfterRendering => {
             if let Some(screen) = a.screen.borrow().as_ref() {
                 screen.swapped();
+                // Shutter glasses need the other eye on every refresh, also between video frames.
+                let vr = a.state.borrow().vr;
+                if vr.output == Output::FrameSequential && vr.layout != Layout::Mono && let Some(ui) = a.ui.upgrade() {
+                    ui.window().request_redraw();
+                }
                 let opacity: f32 = a.opt("opacity").parse().unwrap_or(100.0);
                 if opacity < 100.0 {
                     screen.fade(opacity / 100.0);

@@ -1,4 +1,4 @@
-//! Guess the VR and 3D format from a file name, for files without metadata.
+//! Find the VR and 3D format, from what the file says about itself or from its name.
 
 use crate::{Layout, Projection};
 
@@ -54,9 +54,63 @@ pub fn from_name(name: &str, frame: Option<(u32, u32)>) -> Detected {
     out
 }
 
+/// The words ffprobe uses for spherical and stereo data in the file.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Tags {
+    /// "equirectangular", "half equirectangular", "tiled equirectangular", "cubemap", "fisheye" or nothing.
+    pub projection: String,
+    /// For tiles: how much of the full turn the picture covers, 0 to 1.
+    pub covers: f32,
+    /// "side by side", "top and bottom" and others, or nothing.
+    pub stereo: String,
+    pub inverted: bool,
+}
+
+impl Detected {
+    /// Metadata wins over the name, each for the part it knows.
+    pub fn with(mut self, tags: &Tags) -> Self {
+        let stereo = match tags.stereo.as_str() {
+            "side by side" | "side by side (quincunx subsampling)" => Some(Layout::SideBySide),
+            "top and bottom" => Some(Layout::TopBottom),
+            "2D" => Some(Layout::Mono),
+            _ => None,
+        };
+        if let Some(layout) = stereo {
+            (self.layout, self.swap_eyes) = (layout, tags.inverted);
+        }
+        let projection = match tags.projection.as_str() {
+            "equirectangular" => Some(Projection::Equirect360),
+            "half equirectangular" => Some(Projection::Equirect180),
+            "tiled equirectangular" => Some(if tags.covers < 0.6 { Projection::Equirect180 } else { Projection::Equirect360 }),
+            "cubemap" => Some(Projection::Cubemap),
+            // The tag does not say the lens angle, so a name that does is better.
+            "fisheye" if !matches!(self.projection, Projection::Fisheye { .. }) => Some(Projection::Fisheye { lens: 180.0 }),
+            "rectilinear" => Some(Projection::Flat),
+            _ => None,
+        };
+        if let Some(projection) = projection {
+            self.projection = projection;
+        }
+        self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tags() {
+        let tag = |projection: &str, covers, stereo: &str, inverted| Tags { projection: projection.into(), covers, stereo: stereo.into(), inverted };
+        let plain = Detected::default();
+        let vr180 = plain.with(&tag("tiled equirectangular", 0.5, "side by side", false));
+        assert_eq!((vr180.projection, vr180.layout), (Projection::Equirect180, Layout::SideBySide));
+        // A wrong name does not beat the file, and a name fills in what the file leaves out.
+        let named = from_name("Film 360 TB.mp4", None).with(&tag("", 1.0, "side by side", true));
+        assert_eq!((named.projection, named.layout, named.swap_eyes), (Projection::Equirect360, Layout::SideBySide, true));
+        assert_eq!(from_name("Dive_MKX200.mp4", None).with(&tag("fisheye", 1.0, "", false)).projection, Projection::Fisheye { lens: 200.0 });
+        assert_eq!(plain.with(&Tags::default()), plain);
+    }
 
     #[test]
     fn names() {
