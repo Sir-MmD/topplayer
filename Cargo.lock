@@ -4715,6 +4715,7 @@ dependencies = [
  "gilrs",
  "glow 0.16.0",
  "image",
+ "khronos-egl",
  "libc",
  "rfd",
  "serde",
@@ -4727,6 +4728,8 @@ dependencies = [
  "topplayer-vr",
  "topplayer-xr",
  "wayland-client",
+ "wayland-egl",
+ "wayland-protocols",
  "zbus",
 ]
 
@@ -5107,6 +5110,16 @@ dependencies = [
  "rustix 1.1.7",
  "wayland-client",
  "xcursor",
+]
+
+[[package]]
+name = "wayland-egl"
+version = "0.32.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b97bdb7c49e5bd9b7562f38ff84f0dad47079fdc9e926f691a787f6dbc05451"
+dependencies = [
+ "wayland-backend",
+ "wayland-sys",
 ]
 
 [[package]]

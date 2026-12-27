@@ -27,6 +27,9 @@ VR and 3D formats are found from the file itself or from names such as `clip_180
 view angle. `V` steps through VR formats, `J` through 3D formats, `Ctrl+Shift+V` shows the
 picture in a VR headset and `Home` puts it in front of you again.
 
+HDR films go to the screen as HDR when the desktop runs Wayland and HDR is on for that screen (in
+KDE: System Settings, Display). The `HDR10` or `HLG` label then has a bright border.
+
 A translation is one file: copy one from `crates/app/lang` to `lang/CODE.toml` in
 `~/.config/topplayer`.
 

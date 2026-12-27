@@ -46,6 +46,7 @@ mod tests {
 
     /// Not shown to anyone, or the same in every language.
     const SAME: &[&str] = &[
+        "400 nits", "600 nits", "800 nits", "1000 nits", "1500 nits", "2000 nits", "4000 nits",
         "Atmos", "Barlow", "DivX3", "Dolby Vision", "Opus", "TopPlayer", "TopPlayer {}", "TopPlayer v", "TrueHD", "Vorbis", "Webcam", "Spherical Mapping", "Stereo 3D", "Comment", "Dialogue", "Dialogue: ",
         "Part 2", "Part 10", "Speed 1×", "Language {code}: {e}", "OpenGL: {} on {}", "Media keys are off: {e}", "Gamepads are off: {e}", "Could not start video output: {e}", "Always on top needs KDE or X11: {e}", "Cancel: {}", "Recording {stamp}.mkv",
         "English", "Deutsch", "Español", "Türkçe", "Api-Key: {key}", "Authorization: DeepL-Auth-Key {key}", "NVIDIA", "Vulkan", "Could not save {}: {e}", "Depth: 1",

@@ -3,6 +3,7 @@ mod desktop;
 mod drop;
 mod export;
 mod eyes;
+mod hdr;
 mod history;
 mod info;
 mod lang;
@@ -22,12 +23,13 @@ mod thumbs;
 mod video;
 
 use lang::{tr, trf};
+use slint::winit_030::{WinitWindowAccessor, winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle}};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use topplayer_core::{Event, Player};
+use topplayer_core::{Desktop, Event, Player};
 use topplayer_vr::{AnaglyphColors, AnaglyphStyle, Camera, Layout, Lens, Output, Projection, Settings, from_name};
 
 slint::include_modules!();
@@ -109,6 +111,12 @@ struct App {
     thumbs: std::sync::mpsc::Sender<thumbs::Ask>,
     shot: Cell<Option<Instant>>,
     shot_path: Option<PathBuf>,
+    /// The brightness limit in nits while the picture goes out as HDR.
+    hdr_peak: Cell<Option<u32>>,
+    /// The frames are too big to measure their brightness.
+    huge: Cell<bool>,
+    /// The user was told that HDR does not work here.
+    hdr_refused: Cell<bool>,
 }
 
 thread_local!(static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) });
@@ -249,7 +257,13 @@ impl App {
             self.feed_headset();
         } else if let Some(name) = key.strip_prefix("mpv.") {
             // Leave the decoder on its copy mode while filters need frames in memory.
-            if name == "hwdec" { self.apply_filters() } else { self.set(name, &value) }
+            if name == "hwdec" {
+                self.apply_filters();
+            } else if name == "hdr-compute-peak" && value == "auto" && self.huge.get() {
+                self.set(name, "no");
+            } else if name != "target-prim" || self.hdr_peak.get().is_none() {
+                self.set(name, &value);
+            }
         } else if key.starts_with("vf.") {
             if key == "vf.script" && !value.is_empty() && !Path::new(&value).is_file() {
                 self.say(trf("There is no file {}", &[&value]));
@@ -301,7 +315,7 @@ impl App {
                         ui.set_bare(value == "yes");
                     }
                 }
-                "opacity" => {
+                "opacity" | "hdr" | "hdr-peak" => {
                     if let Some(ui) = self.ui.upgrade() {
                         ui.window().request_redraw();
                     }
@@ -746,7 +760,7 @@ impl App {
             return;
         }
         let settings = self.state.borrow().vr;
-        let frame = video::Frame { area: [0.0; 4], window_height: 0, source: self.source(), settings, eye_aspect: self.eye_aspect() };
+        let frame = video::Frame { area: [0.0; 4], window_height: 0, source: self.source(), settings, eye_aspect: self.eye_aspect(), hdr: None };
         let screen = self.opt("headset-screen").parse().unwrap_or(70.0);
         if let Some(s) = self.screen.borrow_mut().as_mut() {
             s.feed(&frame, screen);
@@ -763,10 +777,19 @@ impl App {
     fn draw(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         if !ui.get_has_file() {
+            if let Some(screen) = self.screen.borrow_mut().as_mut() {
+                screen.no_video();
+            }
             return;
         }
+        let hdr = self.hdr(&ui);
         let scale = ui.window().scale_factor();
         let source = self.source();
+        // VR draws whole frames. Measuring each pixel of an 8K one is too much for small graphics chips.
+        let huge = self.state.borrow().vr.is_active() && source.0 * source.1 > 16_000_000;
+        if self.huge.replace(huge) != huge {
+            self.apply("mpv.hdr-compute-peak");
+        }
         let eye_aspect = self.eye_aspect();
         let s = self.state.borrow();
         let frame = video::Frame {
@@ -775,11 +798,47 @@ impl App {
             source,
             settings: s.vr,
             eye_aspect,
+            hdr,
         };
         drop(s);
         if let Some(screen) = self.screen.borrow_mut().as_mut() {
             screen.draw(&frame);
         }
+    }
+
+    /// Whether and how the picture goes to the screen as HDR. Also tells mpv which kind to make.
+    fn hdr(&self, ui: &Main) -> Option<video::Hdr> {
+        let choice = self.opt("hdr");
+        let film = matches!(self.player.get("video-params/gamma").as_deref(), Some("pq" | "hlg"));
+        // Colored glasses need the colors of a normal screen. The headset gets normal frames, and
+        // the layer cannot be made see-through together with the window.
+        let plain = !matches!(self.state.borrow().vr.output, Output::Anaglyph(..)) && self.opt("opacity") == "100";
+        let mut found = None;
+        if film && plain && choice != "off" && let Some(screen) = self.screen.borrow_mut().as_mut() && !screen.has_headset() {
+            let place = || {
+                ui.window().with_winit_window(|w| match (w.display_handle().ok()?.as_raw(), w.window_handle().ok()?.as_raw()) {
+                    (RawDisplayHandle::Wayland(d), RawWindowHandle::Wayland(w)) => Some(hdr::Place { display: d.display.as_ptr(), surface: w.surface.as_ptr() }),
+                    _ => None,
+                })?
+            };
+            if let Some(range) = unsafe { screen.hdr_screen(place) } && (range.is_hdr() || choice == "on") {
+                let peak = self.opt("hdr-peak").parse().unwrap_or(if range.is_hdr() { range.film_peak().round() as u32 } else { 1000 });
+                let window = ui.window().size();
+                let points = window.to_logical(ui.window().scale_factor());
+                found = Some(video::Hdr { peak, window: (window.width as i32, window.height as i32), points: (points.width.round() as i32, points.height.round() as i32) });
+            } else if choice == "on" && !self.hdr_refused.replace(true) && let Some(why) = screen.no_hdr() {
+                let why = why.to_string();
+                later(move |a| a.say(tr(&why)));
+            }
+        }
+        let peak = found.map(|h| h.peak);
+        if self.hdr_peak.replace(peak) != peak {
+            self.set("target-trc", if peak.is_some() { "pq" } else { "auto" });
+            self.set("target-prim", &if peak.is_some() { "bt.2020".into() } else { self.opt("mpv.target-prim") });
+            self.set("target-peak", &peak.map_or("auto".into(), |p| p.to_string()));
+            later(|a| a.show_badges());
+        }
+        found
     }
 
     // Menu and quick adjust
@@ -1479,6 +1538,7 @@ impl App {
             "open-file" => self.open(vec![words[1..].join(" ")]),
             "add-file" => self.add(vec![words[1..].join(" ")]),
             "answer" => self.answered(&words[1..].join(" ")),
+            "facts" => println!("{}", self.facts()),
             "notice" => println!("notice = {}", ui.get_notice()),
             "sub" => self.subtool(words[1]),
             "sub-lines" => println!("{}", self.lines_text()),
@@ -1593,6 +1653,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         second: RefCell::new(None),
         desktop: (real && store.get("media-keys") == "yes").then(mpris::start),
         told: Default::default(),
+        hdr_peak: Cell::new(None),
+        hdr_refused: Cell::new(false),
+        huge: Cell::new(false),
         player: player.clone(),
         state: RefCell::new(State {
             lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, guess: Default::default(), eyes: None, both_as: Default::default(), per_eye: false, waiting: files,
@@ -1804,7 +1867,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     }
                 })
             };
-            match unsafe { video::Screen::new(&a.player, *get_proc_address, redraw) } {
+            let display = a.ui.upgrade().and_then(|ui| ui.window().with_winit_window(|w| w.display_handle().map(|d| d.as_raw()).ok())?);
+            let desktop = match display {
+                Some(RawDisplayHandle::Wayland(d)) => Desktop::Wayland(d.display.as_ptr()),
+                Some(RawDisplayHandle::Xlib(d)) => d.display.map_or(Desktop::Other, |d| Desktop::X11(d.as_ptr())),
+                _ => Desktop::Other,
+            };
+            match unsafe { video::Screen::new(&a.player, *get_proc_address, desktop, redraw) } {
                 Ok(screen) => {
                     *a.screen.borrow_mut() = Some(screen);
                     later(|app| {

@@ -69,6 +69,8 @@ pub const OPTIONS: &[Opt] = &[
     o("Video", "mpv.deinterlace", "Deinterlace", "For TV and DVD video with comb lines", Pick(&[("Automatic", "auto"), ("On", "yes"), ("Off", "no")]), "auto"),
     o("Video", "mpv.deband", "Smooth banding", "Hides steps in skies and shadows", Switch, "no"),
     o("Video", "mpv.dither-depth", "Dither", "Finer gradients on the display", Pick(&[("Automatic", "auto"), ("8 bit", "8"), ("10 bit", "10"), ("Off", "no")]), "auto"),
+    o("Video", "hdr", "HDR screen", "Show HDR films at their full brightness", Pick(&[("Automatic", "auto"), ("Always", "on"), ("Off", "off")]), "auto"),
+    o("Video", "hdr-peak", "Brightest the HDR screen gets", "Automatic asks the desktop", Pick(&[("Automatic", "auto"), ("400 nits", "400"), ("600 nits", "600"), ("800 nits", "800"), ("1000 nits", "1000"), ("1500 nits", "1500"), ("2000 nits", "2000"), ("4000 nits", "4000")]), "auto"),
     o("Video", "mpv.tone-mapping", "HDR to normal screen", "How bright scenes are fitted", Pick(&[("Automatic", "auto"), ("BT.2390", "bt.2390"), ("BT.2446a", "bt.2446a"), ("Hable", "hable"), ("Mobius", "mobius"), ("Reinhard", "reinhard"), ("Cut off", "clip")]), "auto"),
     o("Video", "mpv.hdr-compute-peak", "Measure HDR brightness", "Per scene, on the graphics card", Pick(&[("Automatic", "auto"), ("On", "yes"), ("Off", "no")]), "auto"),
     o("Video", "mpv.target-prim", "Screen colors", "", Pick(&[("Automatic", "auto"), ("sRGB", "bt.709"), ("Display P3", "display-p3"), ("BT.2020", "bt.2020")]), "auto"),

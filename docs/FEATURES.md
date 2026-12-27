@@ -39,7 +39,8 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 - [x] Zoom, move, picture shape, window sizes; [~] shader files, VapourSynth scripts
 - [x] Save or copy a frame, every frame, contact sheet, recording
 - [x] Save a section as it is, as MP4 or as an animation, and its sound
-- [ ] HDR output to an HDR screen: the window toolkit has no HDR surface
+- [~] HDR films shown as HDR on Wayland (KDE and others with color management), also in VR and 3D.
+      Tested with a simulated HDR screen, not yet looked at on a real one
 
 ## Audio
 - [x] 10-band equalizer with presets, loudness, night mode, pitch, voice removal, crossfeed, echo

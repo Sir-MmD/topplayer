@@ -1,7 +1,7 @@
 //! The readout beside the clock, and the full information sheet.
 
 use crate::{App, Badge, clock, model, outputs, projections, title_of};
-use crate::lang::tr;
+use crate::lang::{tr, trf};
 use slint::Model;
 
 /// Short codec names, the way they are usually written.
@@ -63,7 +63,8 @@ impl App {
                 _ => "",
             };
             if !hdr.is_empty() {
-                out.push(badge("info", hdr.into(), tr("Shown in normal brightness range"), false));
+                let help = self.hdr_peak.get().map_or_else(|| tr("Shown in normal brightness range"), |n| trf("Shown in HDR, up to {} nits", &[&n.to_string()]));
+                out.push(badge("info", hdr.into(), help, self.hdr_peak.get().is_some()));
             }
         }
         let sound = t("audio-codec-name");
@@ -98,6 +99,11 @@ impl App {
             format!("{}: {}, {}: {}", tr("Decoder"), t("hwdec-current"), tr("dropped frames"), n("frame-drop-count") + n("decoder-frame-drop-count")),
             format!("{}: {}, {} Hz, {}, {:.0} kbit/s", tr("Sound"), t("audio-codec"), t("audio-params/samplerate"), t("audio-params/channels"), n("audio-bitrate") / 1e3),
         ];
+        if matches!(t("video-params/gamma").as_str(), "pq" | "hlg") {
+            let screen = self.screen.borrow_mut().as_mut().and_then(|s| s.range()).unwrap_or_default();
+            let now = self.hdr_peak.get().map_or_else(|| tr("off"), |n| format!("{n} nits"));
+            lines.push(format!("HDR: {now}, {}: {:.0} nits, {}: {:.0} nits", tr("screen"), screen.peak, tr("desktop white"), screen.white));
+        }
         let vr = self.state.borrow().vr;
         if vr.is_active() {
             let name = projections().iter().find(|p| p.1 == vr.projection).map_or("", |p| p.0);

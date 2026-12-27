@@ -1,8 +1,9 @@
 //! Draws mpv's frames under the interface, through the VR engine.
 
+use crate::hdr::{Layer, Place, Range};
 use glow::HasContext;
 use std::ffi::CStr;
-use topplayer_core::{Player, Video};
+use topplayer_core::{Desktop, Player, Video};
 use topplayer_vr::{Layout, Output, Renderer, Settings};
 use topplayer_xr::{Event, Headset, Window, Words};
 
@@ -13,8 +14,12 @@ pub struct Screen {
     fbo: glow::Framebuffer,
     texture: glow::Texture,
     size: (i32, i32),
+    /// The texture has 10 bits per color.
+    deep: bool,
     odd: bool,
     window: Option<Window>,
+    /// Made for the first HDR film. An error stays, so that it is only tried once.
+    layer: Option<Result<Layer, String>>,
     goggles: Option<Goggles>,
 }
 
@@ -36,36 +41,47 @@ pub struct Frame {
     pub settings: Settings,
     /// Shape of one eye's picture for flat 3D.
     pub eye_aspect: f32,
+    /// Send the picture to the screen as HDR, no brighter than this many nits.
+    pub hdr: Option<Hdr>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hdr {
+    pub peak: u32,
+    /// The window in pixels and in the desktop's own units.
+    pub window: (i32, i32),
+    pub points: (i32, i32),
 }
 
 impl Screen {
     /// # Safety
     /// Slint's OpenGL context must be current here, in every later call, and on drop.
-    pub unsafe fn new(player: &Player, loader: &dyn Fn(&CStr) -> *const std::ffi::c_void, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
+    pub unsafe fn new(player: &Player, loader: &dyn Fn(&CStr) -> *const std::ffi::c_void, desktop: Desktop, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self, String> {
         unsafe {
             let gl = glow::Context::from_loader_function_cstr(|s| loader(s));
             println!("OpenGL: {} on {}", gl.get_parameter_string(glow::VERSION), gl.get_parameter_string(glow::RENDERER));
             let renderer = Renderer::new(&gl)?;
-            let video = Video::new(player, loader, on_frame).map_err(|e| e.to_string())?;
+            let video = Video::new(player, loader, desktop, on_frame).map_err(|e| e.to_string())?;
             let (fbo, texture) = (gl.create_framebuffer()?, gl.create_texture()?);
-            Ok(Self { gl, renderer, video, fbo, texture, size: (0, 0), odd: false, window: Window::current(), goggles: None })
+            Ok(Self { gl, renderer, video, fbo, texture, size: (0, 0), deep: false, odd: false, window: Window::current(), layer: None, goggles: None })
         }
     }
 
-    fn resize(&mut self, size: (i32, i32)) {
-        if self.size == size {
+    fn resize(&mut self, size: (i32, i32), deep: bool) {
+        if (self.size, self.deep) == (size, deep) {
             return;
         }
-        self.size = size;
-        self.allocate(self.texture, size);
+        (self.size, self.deep) = (size, deep);
+        self.allocate(self.texture, size, deep);
         unsafe { self.gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(self.texture), 0) };
     }
 
-    fn allocate(&self, texture: glow::Texture, size: (i32, i32)) {
+    fn allocate(&self, texture: glow::Texture, size: (i32, i32), deep: bool) {
         let gl = &self.gl;
+        let (inner, kind) = if deep { (glow::RGB10_A2, glow::UNSIGNED_INT_2_10_10_10_REV) } else { (glow::RGBA8, glow::UNSIGNED_BYTE) };
         unsafe {
             gl.bind_texture(glow::TEXTURE_2D, Some(texture));
-            gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size.0, size.1, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
+            gl.tex_image_2d(glow::TEXTURE_2D, 0, inner as i32, size.0, size.1, 0, glow::RGBA, kind, glow::PixelUnpackData::Slice(None));
             for (key, value) in [(glow::TEXTURE_MIN_FILTER, glow::LINEAR), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
             }
@@ -120,7 +136,7 @@ impl Screen {
                 let size = (size.0.min(limit), size.1.min(limit));
                 if g.size != size {
                     g.size = size;
-                    g.ring.iter().for_each(|t| self.allocate(*t, size));
+                    g.ring.iter().for_each(|t| self.allocate(*t, size, false));
                 }
                 g.now = (g.now + 1) % g.ring.len();
                 let texture = g.ring[g.now];
@@ -128,7 +144,7 @@ impl Screen {
                 gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(texture), 0);
                 // The window's own picture must be attached again later.
                 self.size = (0, 0);
-                if let Err(e) = self.video.render(self.fbo.0.get() as i32, size.0, size.1) {
+                if let Err(e) = self.video.render(self.fbo.0.get() as i32, size.0, size.1, false) {
                     eprintln!("video: {e}");
                 }
                 gl.bind_framebuffer(glow::FRAMEBUFFER, before);
@@ -137,6 +153,31 @@ impl Screen {
             });
         }
         (self.goggles, self.window) = (Some(g), Some(window));
+    }
+
+    /// What the screen under the window can show. The first call sets up the layer for HDR.
+    ///
+    /// # Safety
+    /// The window's GL context must be current, and `place` must belong to that window.
+    pub unsafe fn hdr_screen(&mut self, place: impl FnOnce() -> Option<Place>) -> Option<Range> {
+        if self.layer.is_none() {
+            let made = place().ok_or_else(|| crate::hdr::DESKTOP.to_string()).and_then(|p| unsafe { Layer::new(&self.gl, p) });
+            if let Err(e) = &made {
+                eprintln!("HDR: {e}");
+            }
+            self.layer = Some(made);
+        }
+        self.range()
+    }
+
+    /// Why there is no HDR.
+    pub fn no_hdr(&self) -> Option<&str> {
+        self.layer.as_ref()?.as_ref().err().map(String::as_str)
+    }
+
+    /// What the screen can show, without setting anything up.
+    pub fn range(&mut self) -> Option<Range> {
+        self.layer.as_mut()?.as_mut().ok().map(Layer::screen)
     }
 
     pub fn draw(&mut self, f: &Frame) {
@@ -152,27 +193,50 @@ impl Screen {
             if shared.is_none() {
                 self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
                 let limit = self.gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
-                self.resize(if active { (f.source.0.min(limit), f.source.1.min(limit)) } else { (w, h) });
-                if let Err(e) = self.video.render(self.fbo.0.get() as i32, self.size.0, self.size.1) {
+                self.resize(if active { (f.source.0.min(limit), f.source.1.min(limit)) } else { (w, h) }, f.hdr.is_some());
+                if let Err(e) = self.video.render(self.fbo.0.get() as i32, self.size.0, self.size.1, self.deep) {
                     eprintln!("video: {e}");
                 }
                 self.gl.bind_framebuffer(glow::FRAMEBUFFER, before);
             }
 
-            // Black behind the picture, then the picture itself.
             let bottom = f.window_height - y - h;
-            self.gl.enable(glow::SCISSOR_TEST);
-            self.gl.scissor(x, bottom, w, h);
-            self.gl.clear_color(0.0, 0.0, 0.0, 1.0);
-            self.gl.clear(glow::COLOR_BUFFER_BIT);
-            self.gl.disable(glow::SCISSOR_TEST);
             let mut view = [x, bottom, w, h];
             if (active && !f.settings.projection.is_vr()) || (!active && shared.is_some()) {
                 view = fit(view, f.eye_aspect);
             }
             let settings = if active { f.settings } else { Settings::default() };
             self.odd = !self.odd;
-            self.renderer.draw(&self.gl, shared.unwrap_or(self.texture), view, &settings, self.odd);
+            let mut below = false;
+            if let Some(Ok(layer)) = &mut self.layer {
+                match f.hdr {
+                    Some(hdr) => match layer.draw(&self.gl, hdr.window, hdr.points, hdr.peak, |r| r.draw(&self.gl, self.texture, view, &settings, self.odd)) {
+                        Ok(()) => below = true,
+                        Err(e) => {
+                            eprintln!("HDR: {e}");
+                            self.layer = Some(Err(e));
+                        }
+                    },
+                    None => layer.hide(),
+                }
+            }
+
+            // Black behind the picture, or a hole that shows the layer below.
+            self.gl.enable(glow::SCISSOR_TEST);
+            self.gl.scissor(x, bottom, w, h);
+            self.gl.clear_color(0.0, 0.0, 0.0, if below { 0.0 } else { 1.0 });
+            self.gl.clear(glow::COLOR_BUFFER_BIT);
+            self.gl.disable(glow::SCISSOR_TEST);
+            if !below {
+                self.renderer.draw(&self.gl, shared.unwrap_or(self.texture), view, &settings, self.odd);
+            }
+        }
+    }
+
+    /// No video is shown now.
+    pub fn no_video(&mut self) {
+        if let Some(Ok(layer)) = &mut self.layer {
+            layer.hide();
         }
     }
 

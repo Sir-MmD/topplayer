@@ -221,16 +221,31 @@ unsafe extern "C" fn load(ctx: *mut c_void, name: *const c_char) -> *mut c_void 
     unsafe { (*ctx.cast::<Loader>())(CStr::from_ptr(name)).cast_mut() }
 }
 
+/// The program's connection to the desktop. Intel and AMD decoders need it to draw without copying.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Desktop {
+    /// A `wl_display`.
+    Wayland(*mut c_void),
+    /// An Xlib `Display`.
+    X11(*mut c_void),
+    Other,
+}
+
 impl Video {
     /// `on_frame` runs on an mpv thread when a redraw is needed.
     ///
     /// # Safety
     /// An OpenGL context must be current, and stay current for every later call and for drop.
-    pub unsafe fn new(player: &Player, mut loader: Loader, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+    pub unsafe fn new(player: &Player, mut loader: Loader, desktop: Desktop, on_frame: impl Fn() + Send + Sync + 'static) -> Result<Self> {
         let mut init = sys::mpv_opengl_init_params { get_proc_address: Some(load), get_proc_address_ctx: (&raw mut loader).cast() };
         let mut params = [
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_API_TYPE, c"opengl".as_ptr().cast_mut().cast()),
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_INIT_PARAMS, (&raw mut init).cast()),
+            match desktop {
+                Desktop::Wayland(d) => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_WL_DISPLAY, d),
+                Desktop::X11(d) => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_X11_DISPLAY, d),
+                Desktop::Other => param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
+            },
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_INVALID, null_mut()),
         ];
         let mut raw = null_mut();
@@ -241,10 +256,13 @@ impl Video {
     }
 
     /// Draw the current frame into a framebuffer, top row first.
-    pub fn render(&self, fbo: i32, w: i32, h: i32) -> Result<()> {
-        let mut target = sys::mpv_opengl_fbo { fbo, w, h, internal_format: 0 };
-        let (mut flip, mut block): (c_int, c_int) = (0, 0);
+    /// `deep` says that the picture has 10 bits per color instead of 8.
+    pub fn render(&self, fbo: i32, w: i32, h: i32, deep: bool) -> Result<()> {
+        const RGB10_A2: c_int = 0x8059;
+        let mut target = sys::mpv_opengl_fbo { fbo, w, h, internal_format: if deep { RGB10_A2 } else { 0 } };
+        let (mut flip, mut block, mut depth): (c_int, c_int, c_int) = (0, 0, if deep { 10 } else { 8 });
         let mut params = [
+            param(sys::mpv_render_param_type_MPV_RENDER_PARAM_DEPTH, (&raw mut depth).cast()),
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_OPENGL_FBO, (&raw mut target).cast()),
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_FLIP_Y, (&raw mut flip).cast()),
             param(sys::mpv_render_param_type_MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME, (&raw mut block).cast()),
