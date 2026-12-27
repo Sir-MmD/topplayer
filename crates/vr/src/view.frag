@@ -8,8 +8,16 @@ uniform bool u_swap, u_mirror, u_wrap180;
 uniform vec2 u_origin, u_size, u_shift;
 uniform float u_fov, u_lens_angle;
 uniform mat3 u_view, u_mix_left, u_mix_right;
+// One eye of a headset: slopes of the view's edges (left, right, down, up), head turn, eye position in
+// metres, and the cinema screen for flat films (width, height, distance).
+uniform int u_eye;
+uniform vec4 u_edges;
+uniform mat3 u_head;
+uniform vec3 u_from, u_screen;
 
 const float PI = 3.14159265358979;
+// How much smaller the picture is shown than stored, as a mipmap level.
+float shrink = 0.0;
 
 // Read one eye's picture. Clamping half a texel inside stops the eyes bleeding together.
 vec3 read_eye(vec2 uv, int eye) {
@@ -17,18 +25,18 @@ vec3 read_eye(vec2 uv, int eye) {
     if (eye == 1) uv -= u_shift;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec3(0.0);
     vec2 cells = u_layout == 1 ? vec2(2.0, 1.0) : u_layout == 2 ? vec2(1.0, 2.0) : vec2(1.0);
-    vec2 half_texel = 0.5 * cells / vec2(textureSize(u_src, 0));
+    vec2 half_texel = 0.5 * exp2(ceil(shrink)) * cells / vec2(textureSize(u_src, 0));
     uv = clamp(uv, half_texel, 1.0 - half_texel);
     int slot = u_swap ? 1 - eye : eye;
     if (u_layout == 1) uv.x = (uv.x + float(slot)) * 0.5;
     if (u_layout == 2) uv.y = (uv.y + float(slot)) * 0.5;
-    return textureLod(u_src, uv, 0.0).rgb;
+    return textureLod(u_src, uv, shrink).rgb;
 }
 
 // A 3x2 grid of faces. `p` is the position on the face, -1 to 1, y down.
 vec2 face_uv(vec2 cell, vec2 p) {
     vec2 grid = vec2(3.0, 2.0);
-    vec2 inside = 0.5 * vec2(grid) / vec2(textureSize(u_src, 0));
+    vec2 inside = 0.5 * exp2(ceil(shrink)) * vec2(grid) / vec2(textureSize(u_src, 0));
     return (cell + clamp(p * 0.5 + 0.5, inside, 1.0 - inside)) / grid;
 }
 
@@ -102,13 +110,27 @@ vec3 view(vec2 uv, int eye, float aspect) {
     return look(normalize(u_view * d), eye);
 }
 
+vec3 headset(vec2 uv, int eye) {
+    // The angle that one eye's picture spans, straight ahead.
+    float span = u_projection == 0 ? u_screen.x / u_screen.z : u_projection == 1 ? 2.0 * PI : u_projection == 2 ? PI : u_projection == 3 ? u_lens_angle : 1.5 * PI;
+    float stored = float(textureSize(u_src, 0).x) / (u_layout == 1 ? 2.0 : 1.0) / span;
+    shrink = max(0.0, log2(stored * (u_edges.y - u_edges.x) / u_size.x));
+    vec3 d = u_head * vec3(mix(u_edges.x, u_edges.y, uv.x), mix(u_edges.w, u_edges.z, uv.y), -1.0);
+    if (u_projection != 0) return look(normalize(u_view * d), eye);
+    if (d.z > -1e-4) return vec3(0.0);
+    vec2 hit = u_from.xy + d.xy * ((u_screen.z + u_from.z) / -d.z);
+    return read_eye(vec2(0.5) + hit / u_screen.xy * vec2(1.0, -1.0), eye);
+}
+
 void main() {
     vec2 uv = vec2(v_uv.x, 1.0 - v_uv.y);
     vec2 px = gl_FragCoord.xy - u_origin;
     float row = floor(u_size.y - px.y);
     float aspect = u_size.x / u_size.y;
     vec3 c;
-    if (u_output == 2) {
+    if (u_output == 9) {
+        c = headset(uv, u_eye);
+    } else if (u_output == 2) {
         c = view(vec2(fract(uv.x * 2.0), uv.y), uv.x < 0.5 ? 0 : 1, aspect);
     } else if (u_output == 3) {
         c = view(vec2(uv.x, fract(uv.y * 2.0)), uv.y < 0.5 ? 0 : 1, aspect);

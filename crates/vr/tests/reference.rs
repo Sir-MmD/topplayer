@@ -58,7 +58,11 @@ impl Gpu {
         }
     }
 
-    fn draw(&self, src: &Image, (w, h): (usize, usize), s: &Settings) -> Image {
+    fn draw(&self, src: &Image, size: (usize, usize), s: &Settings) -> Image {
+        self.draw_as(src, size, s, None)
+    }
+
+    fn draw_as(&self, src: &Image, (w, h): (usize, usize), s: &Settings, eye: Option<&EyeView>) -> Image {
         unsafe {
             let gl = &self.gl;
             let input = self.texture(src.w, src.h, Some(&src.rgb));
@@ -66,7 +70,10 @@ impl Gpu {
             let fbo = gl.create_framebuffer().unwrap();
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(fbo));
             gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(target), 0);
-            self.renderer.draw(gl, input, [0, 0, w as i32, h as i32], s, false);
+            match eye {
+                Some(e) => self.renderer.draw_eye(gl, input, [0, 0, w as i32, h as i32], s, e),
+                None => self.renderer.draw(gl, input, [0, 0, w as i32, h as i32], s, false),
+            }
             let mut rgba = vec![0; w * h * 4];
             gl.read_pixels(0, 0, w as i32, h as i32, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelPackData::Slice(Some(&mut rgba)));
             assert_eq!(gl.get_error(), glow::NO_ERROR);
@@ -176,8 +183,34 @@ fn matches_ffmpeg() {
         }
     }
 
-    // Flat 3D output modes.
+    // A headset eye that looks where the camera looks must see the same picture.
     let pair = join(&left, &right, true);
+    let level = VIEW.1 as f32 / VIEW.0 as f32;
+    for (yaw, pitch) in [(0.0f32, 0.0f32), (70.0, 0.0), (0.0, 50.0), (-120.0, 35.0)] {
+        for (number, scene) in [(0, &left), (1, &right)] {
+            // Turn around the vertical axis first, then tilt. Positive OpenXR turns go left.
+            let ((ys, yc), (ps, pc)) = ((-yaw.to_radians() / 2.0).sin_cos(), (pitch.to_radians() / 2.0).sin_cos());
+            let half_height = level.atan();
+            let quarter = std::f32::consts::FRAC_PI_4;
+            let eye = EyeView { eye: number, angles: [-quarter, quarter, -half_height, half_height], turn: [yc * ps, ys * pc, -ys * ps, yc * pc], position: [0.03, 1.0, 0.2], screen: [1.0, 1.0, 1.0] };
+            let ours = gpu.draw_as(&pair, VIEW, &Settings { projection: Projection::Equirect360, layout: Layout::SideBySide, ..Default::default() }, Some(&eye));
+            check(format!("headset eye {number} yaw {yaw} pitch {pitch}"), psnr(&ours, &flat_view(scene, Camera { yaw, pitch, ..Default::default() })), 34.0);
+        }
+    }
+    // The cinema screen: 2 m wide and 1 m away fills a 90 degree view from the middle.
+    // From 10 cm further right the view must shift by 5 percent of the width.
+    let small = |x: f32| {
+        let (q, v) = (std::f32::consts::FRAC_PI_4, 0.5f32.atan());
+        let eye = EyeView { eye: 1, angles: [-q, q, -v, v], turn: [0.0, 0.0, 0.0, 1.0], position: [x, 0.0, 0.0], screen: [2.0, 1.0, 1.0] };
+        gpu.draw_as(&pair, EYE, &Settings { layout: Layout::SideBySide, ..Default::default() }, Some(&eye))
+    };
+    check("headset cinema screen".into(), psnr(&small(0.0), &right), 45.0);
+    let moved = small(0.1);
+    let shift = EYE.0 / 20;
+    let expected = Image { w: EYE.0, h: EYE.1, rgb: right.rgb.chunks(EYE.0 * 3).flat_map(|row| [&row[shift * 3..], &vec![0; shift * 3]].concat()).collect() };
+    check("headset cinema screen from the side".into(), psnr(&moved, &expected), 38.0);
+
+    // Flat 3D output modes.
     let (w, h) = EYE;
     use AnaglyphColors::*;
     use AnaglyphStyle::*;

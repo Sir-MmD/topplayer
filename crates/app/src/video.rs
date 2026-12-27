@@ -4,6 +4,7 @@ use glow::HasContext;
 use std::ffi::CStr;
 use topplayer_core::{Player, Video};
 use topplayer_vr::{Layout, Output, Renderer, Settings};
+use topplayer_xr::{Event, Headset, Window, Words};
 
 pub struct Screen {
     gl: glow::Context,
@@ -13,6 +14,17 @@ pub struct Screen {
     texture: glow::Texture,
     size: (i32, i32),
     odd: bool,
+    window: Option<Window>,
+    goggles: Option<Goggles>,
+}
+
+/// The headset and the last few frames that were handed to it. It may still draw an older one
+/// while the next is being made.
+struct Goggles {
+    headset: Headset,
+    ring: [glow::Texture; 4],
+    now: usize,
+    size: (i32, i32),
 }
 
 /// One draw request, in window pixels with the origin at the top left.
@@ -36,7 +48,7 @@ impl Screen {
             let renderer = Renderer::new(&gl)?;
             let video = Video::new(player, loader, on_frame).map_err(|e| e.to_string())?;
             let (fbo, texture) = (gl.create_framebuffer()?, gl.create_texture()?);
-            Ok(Self { gl, renderer, video, fbo, texture, size: (0, 0), odd: false })
+            Ok(Self { gl, renderer, video, fbo, texture, size: (0, 0), odd: false, window: Window::current(), goggles: None })
         }
     }
 
@@ -45,15 +57,86 @@ impl Screen {
             return;
         }
         self.size = size;
+        self.allocate(self.texture, size);
+        unsafe { self.gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(self.texture), 0) };
+    }
+
+    fn allocate(&self, texture: glow::Texture, size: (i32, i32)) {
         let gl = &self.gl;
         unsafe {
-            gl.bind_texture(glow::TEXTURE_2D, Some(self.texture));
+            gl.bind_texture(glow::TEXTURE_2D, Some(texture));
             gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, size.0, size.1, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
             for (key, value) in [(glow::TEXTURE_MIN_FILTER, glow::LINEAR), (glow::TEXTURE_MAG_FILTER, glow::LINEAR), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] {
                 gl.tex_parameter_i32(glow::TEXTURE_2D, key, value as i32);
             }
-            gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(self.texture), 0);
         }
+    }
+
+    pub fn has_headset(&self) -> bool {
+        self.goggles.is_some()
+    }
+
+    pub fn start_headset(&mut self, tell: impl Fn(Event) + Send + 'static) -> Result<(), String> {
+        let window = self.window.as_ref().ok_or("The headset needs a window that draws through EGL")?;
+        let made = window.run(|| {
+            let mut ring = [self.texture; 4];
+            for t in &mut ring {
+                *t = unsafe { self.gl.create_texture() }?;
+            }
+            Ok::<_, String>(Goggles { headset: Headset::start(window, tell)?, ring, now: 0, size: (0, 0) })
+        });
+        self.goggles = Some(made.ok_or("The window's graphics connection is gone")??);
+        Ok(())
+    }
+
+    pub fn headset(&self) -> Option<&Headset> {
+        self.goggles.as_ref().map(|g| &g.headset)
+    }
+
+    /// Forget a headset that has ended.
+    pub fn end_headset(&mut self) {
+        let Some(g) = self.goggles.take() else { return };
+        let clean = || unsafe {
+            g.headset.clean(&self.gl);
+            drop(g.headset);
+            g.ring.into_iter().for_each(|t| self.gl.delete_texture(t));
+        };
+        if let Some(w) = &self.window {
+            w.run(clean);
+        }
+    }
+
+    /// Draw the current video frame for the headset, whether or not the window is visible.
+    pub fn feed(&mut self, f: &Frame, screen: f32) {
+        let (Some(mut g), Some(window)) = (self.goggles.take(), self.window.take()) else { return };
+        let active = f.settings.is_active();
+        // Without 3D, mpv draws the picture in its final shape.
+        let size = if active { f.source } else { (f.source.0, (f.source.0 as f32 / f.eye_aspect.max(0.01)).round() as i32) };
+        if size.0 > 1 && size.1 > 1 {
+            window.run(|| unsafe {
+                let gl = &self.gl;
+                let before = gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING);
+                let limit = gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
+                let size = (size.0.min(limit), size.1.min(limit));
+                if g.size != size {
+                    g.size = size;
+                    g.ring.iter().for_each(|t| self.allocate(*t, size));
+                }
+                g.now = (g.now + 1) % g.ring.len();
+                let texture = g.ring[g.now];
+                gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+                gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(texture), 0);
+                // The window's own picture must be attached again later.
+                self.size = (0, 0);
+                if let Err(e) = self.video.render(self.fbo.0.get() as i32, size.0, size.1) {
+                    eprintln!("video: {e}");
+                }
+                gl.bind_framebuffer(glow::FRAMEBUFFER, before);
+                let settings = if active { f.settings } else { Settings::default() };
+                g.headset.show(gl, texture, size, settings, f.eye_aspect, screen);
+            });
+        }
+        (self.goggles, self.window) = (Some(g), Some(window));
     }
 
     pub fn draw(&mut self, f: &Frame) {
@@ -63,14 +146,18 @@ impl Screen {
         }
         unsafe {
             let before = self.gl.get_parameter_framebuffer(glow::DRAW_FRAMEBUFFER_BINDING);
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
             let active = f.settings.is_active() && f.source.0 > 0;
-            let limit = self.gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
-            self.resize(if active { (f.source.0.min(limit), f.source.1.min(limit)) } else { (w, h) });
-            if let Err(e) = self.video.render(self.fbo.0.get() as i32, self.size.0, self.size.1) {
-                eprintln!("video: {e}");
+            // The headset gets whole frames, and the window shows the same ones.
+            let shared = self.goggles.as_ref().filter(|g| g.size.0 > 0).map(|g| g.ring[g.now]);
+            if shared.is_none() {
+                self.gl.bind_framebuffer(glow::FRAMEBUFFER, Some(self.fbo));
+                let limit = self.gl.get_parameter_i32(glow::MAX_TEXTURE_SIZE);
+                self.resize(if active { (f.source.0.min(limit), f.source.1.min(limit)) } else { (w, h) });
+                if let Err(e) = self.video.render(self.fbo.0.get() as i32, self.size.0, self.size.1) {
+                    eprintln!("video: {e}");
+                }
+                self.gl.bind_framebuffer(glow::FRAMEBUFFER, before);
             }
-            self.gl.bind_framebuffer(glow::FRAMEBUFFER, before);
 
             // Black behind the picture, then the picture itself.
             let bottom = f.window_height - y - h;
@@ -80,12 +167,12 @@ impl Screen {
             self.gl.clear(glow::COLOR_BUFFER_BIT);
             self.gl.disable(glow::SCISSOR_TEST);
             let mut view = [x, bottom, w, h];
-            if active && !f.settings.projection.is_vr() {
+            if (active && !f.settings.projection.is_vr()) || (!active && shared.is_some()) {
                 view = fit(view, f.eye_aspect);
             }
             let settings = if active { f.settings } else { Settings::default() };
             self.odd = !self.odd;
-            self.renderer.draw(&self.gl, self.texture, view, &settings, self.odd);
+            self.renderer.draw(&self.gl, shared.unwrap_or(self.texture), view, &settings, self.odd);
         }
     }
 
@@ -117,6 +204,41 @@ impl Screen {
         }
         rgba.chunks((w * 4) as usize).rev().flat_map(|row| row.chunks(4).flat_map(|p| [p[0], p[1], p[2]])).collect()
     }
+}
+
+/// Subtitles as a picture for the headset.
+pub fn words(text: &str) -> Option<Words> {
+    const LINE: usize = 42;
+    let mut lines: Vec<String> = Vec::new();
+    for part in text.lines() {
+        let mut line = String::new();
+        for word in part.split_whitespace() {
+            if !line.is_empty() && line.chars().count() + word.chars().count() >= LINE {
+                lines.push(std::mem::take(&mut line));
+            }
+            if !line.is_empty() {
+                line.push(' ');
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    lines.retain(|l| !l.is_empty());
+    if lines.is_empty() {
+        return None;
+    }
+    let height = 80 * lines.len() + 30;
+    let rows: String = lines
+        .iter()
+        .enumerate()
+        .map(|(i, l)| format!("<text x=\"800\" y=\"{}\">{}</text>", 70 + 80 * i, l.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")))
+        .collect();
+    // The outline lies under the letters, so it is a copy of its own.
+    let svg = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"1600\" height=\"{height}\" font-family=\"Barlow\" font-weight=\"600\" font-size=\"66\" text-anchor=\"middle\"><g fill=\"black\" stroke=\"black\" stroke-width=\"9\" stroke-linejoin=\"round\">{rows}</g><g fill=\"white\">{rows}</g></svg>"
+    );
+    let image = slint::Image::load_from_svg_data(svg.as_bytes()).ok()?.to_rgba8_premultiplied()?;
+    Some(Words { width: image.width(), height: image.height(), pixels: image.as_bytes().to_vec() })
 }
 
 fn fit([x, y, w, h]: [i32; 4], aspect: f32) -> [i32; 4] {

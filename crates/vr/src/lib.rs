@@ -9,7 +9,7 @@ mod render;
 
 pub use anaglyph::{AnaglyphColors, AnaglyphStyle, matrices};
 pub use detect::{Detected, Tags, from_name};
-pub use render::Renderer;
+pub use render::{EyeView, Renderer};
 
 /// How the picture is wrapped around the viewer.
 #[derive(Clone, Copy, Debug, PartialEq, Default)]

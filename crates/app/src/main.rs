@@ -239,6 +239,8 @@ impl App {
         let value = self.opt(key);
         if key == "mpv.keepaspect" {
             self.vr_changed();
+        } else if key == "headset-screen" {
+            self.feed_headset();
         } else if let Some(name) = key.strip_prefix("mpv.") {
             // Leave the decoder on its copy mode while filters need frames in memory.
             if name == "hwdec" { self.apply_filters() } else { self.set(name, &value) }
@@ -573,7 +575,11 @@ impl App {
         if ui.get_vr() && self.styled_subtitles() != self.state.borrow().per_eye && !self.state.borrow().vr.projection.is_vr() {
             self.vr_changed();
         }
-        ui.set_subtitle(if ui.get_subtitle_mode() > 0 && !self.state.borrow().subtitles_hidden { p.get("sub-text").unwrap_or_default() } else { String::new() }.into());
+        let words: SharedString = if ui.get_subtitle_mode() > 0 && !self.state.borrow().subtitles_hidden { p.get("sub-text").unwrap_or_default() } else { String::new() }.into();
+        if let Some(h) = self.screen.borrow().as_ref().and_then(|s| s.headset()) {
+            h.words(&words, video::words);
+        }
+        ui.set_subtitle(words);
         let hide: u64 = self.opt("hide-after").parse().unwrap_or(2);
         let mut s = self.state.borrow_mut();
         let away = ui.get_full() && ui.get_playing() && !ui.get_show_menu() && hide > 0 && s.last_mouse.elapsed() > Duration::from_secs(hide);
@@ -607,6 +613,7 @@ impl App {
         ui.set_subtitle_depth(depth);
         ui.set_subtitle_shape(if active && !vr.projection.is_vr() { self.eye_aspect() } else { 0.0 });
         self.show_panels();
+        self.feed_headset();
         ui.window().request_redraw();
     }
 
@@ -690,6 +697,54 @@ impl App {
     fn eye_aspect(&self) -> f32 {
         let s = self.state.borrow();
         video::eye_aspect(self.player.number("video-params/aspect").unwrap_or(1.0) as f32, s.vr.layout, s.full_eyes)
+    }
+
+    /// Show the picture in a VR headset, or stop doing so.
+    fn headset(&self) {
+        let mut screen = self.screen.borrow_mut();
+        let Some(screen) = screen.as_mut() else { return };
+        if let Some(h) = screen.headset() {
+            h.stop();
+            return;
+        }
+        let result = screen.start_headset(|event| {
+            later(|app| {
+                use topplayer_xr::Event;
+                match event {
+                    Event::Started(name) => app.say(trf("Showing in {}", &[&name])),
+                    Event::Select => app.action("play"),
+                    Event::Ended(why) => {
+                        if let Some(s) = app.screen.borrow_mut().as_mut() {
+                            s.end_headset();
+                        }
+                        app.say(match why {
+                            Some(why) => trf("VR headset: {}", &[&tr(&why)]),
+                            None => tr("The VR headset is off"),
+                        });
+                        if let Some(ui) = app.ui.upgrade() {
+                            ui.window().request_redraw();
+                        }
+                    }
+                }
+            })
+        });
+        self.say(match result {
+            Ok(()) => tr("Looking for the VR headset"),
+            Err(e) => tr(&e),
+        });
+    }
+
+    /// Hand the current frame to the headset, if one is in use.
+    fn feed_headset(&self) {
+        if !self.screen.borrow().as_ref().is_some_and(video::Screen::has_headset) {
+            return;
+        }
+        let settings = self.state.borrow().vr;
+        let frame = video::Frame { area: [0.0; 4], window_height: 0, source: self.source(), settings, eye_aspect: self.eye_aspect() };
+        let screen = self.opt("headset-screen").parse().unwrap_or(70.0);
+        if let Some(s) = self.screen.borrow_mut().as_mut() {
+            s.feed(&frame, screen);
+        }
     }
 
     fn draw(&self) {
@@ -1126,7 +1181,13 @@ impl App {
             "look-right" => self.change_vr(None, |v| v.camera.turn(5.0, 0.0)),
             "look-up" => self.change_vr(None, |v| v.camera.turn(0.0, 5.0)),
             "look-down" => self.change_vr(None, |v| v.camera.turn(0.0, -5.0)),
-            "look-reset" => self.change_vr(None, |v| v.camera = Camera::default()),
+            "headset" => self.headset(),
+            "look-reset" => {
+                self.change_vr(None, |v| v.camera = Camera::default());
+                if let Some(h) = self.screen.borrow().as_ref().and_then(|s| s.headset()) {
+                    h.recenter();
+                }
+            }
             "narrower" => self.change_vr(None, |v| v.camera.zoom(0.93)),
             "wider" => self.change_vr(None, |v| v.camera.zoom(1.075)),
             "tilt-left" => self.change_vr(None, |v| v.camera.roll -= 5.0),
@@ -1705,7 +1766,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.window().set_rendering_notifier(move |state, api| match state {
         slint::RenderingState::RenderingSetup => {
             let slint::GraphicsAPI::NativeOpenGL { get_proc_address } = api else { return };
-            let redraw = || later(|app| if let Some(ui) = app.ui.upgrade() { ui.window().request_redraw() });
+            let redraw = || {
+                later(|app| {
+                    app.feed_headset();
+                    if let Some(ui) = app.ui.upgrade() {
+                        ui.window().request_redraw();
+                    }
+                })
+            };
             match unsafe { video::Screen::new(&a.player, *get_proc_address, redraw) } {
                 Ok(screen) => {
                     *a.screen.borrow_mut() = Some(screen);

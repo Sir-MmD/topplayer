@@ -11,6 +11,33 @@ void main() {
 
 const FRAGMENT: &str = include_str!("view.frag");
 
+/// One eye of a headset, as OpenXR describes it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EyeView {
+    /// 0 is the left eye.
+    pub eye: usize,
+    /// Angles of the view's edges in radians: left, right, down, up. Left and down are negative.
+    pub angles: [f32; 4],
+    /// Head turn as a quaternion (x, y, z, w).
+    pub turn: [f32; 4],
+    /// Eye position in metres. Only flat films use it.
+    pub position: [f32; 3],
+    /// Width, height and distance of the cinema screen for flat films, in metres.
+    pub screen: [f32; 3],
+}
+
+impl EyeView {
+    /// Column-major rotation matrix of the head.
+    fn matrix(&self) -> [f32; 9] {
+        let [x, y, z, w] = self.turn;
+        [
+            1.0 - 2.0 * (y * y + z * z), 2.0 * (x * y + z * w), 2.0 * (x * z - y * w),
+            2.0 * (x * y - z * w), 1.0 - 2.0 * (x * x + z * z), 2.0 * (y * z + x * w),
+            2.0 * (x * z + y * w), 2.0 * (y * z - x * w), 1.0 - 2.0 * (x * x + y * y),
+        ]
+    }
+}
+
 /// Draws a video texture with VR and 3D applied. All calls need the same current GL context.
 pub struct Renderer {
     program: glow::Program,
@@ -50,6 +77,18 @@ impl Renderer {
     /// # Safety
     /// The context used for [`Renderer::new`] must be current and `texture` must belong to it.
     pub unsafe fn draw(&self, gl: &glow::Context, texture: glow::Texture, viewport: [i32; 4], s: &Settings, odd_frame: bool) {
+        unsafe { self.pass(gl, texture, viewport, s, odd_frame, None) }
+    }
+
+    /// Draw the view of one headset eye. The output and the view angle in `s` do not matter here.
+    ///
+    /// # Safety
+    /// As for [`Renderer::draw`].
+    pub unsafe fn draw_eye(&self, gl: &glow::Context, texture: glow::Texture, viewport: [i32; 4], s: &Settings, eye: &EyeView) {
+        unsafe { self.pass(gl, texture, viewport, s, false, Some(eye)) }
+    }
+
+    unsafe fn pass(&self, gl: &glow::Context, texture: glow::Texture, viewport: [i32; 4], s: &Settings, odd_frame: bool, headset: Option<&EyeView>) {
         unsafe {
             let at = |name: &str| gl.get_uniform_location(self.program, name);
             let [x, y, w, h] = viewport;
@@ -70,7 +109,15 @@ impl Renderer {
                 Output::FrameSequential => Output::LeftOnly,
                 other => other,
             };
-            gl.uniform_1_i32(at("u_output").as_ref(), output.code());
+            gl.uniform_1_i32(at("u_output").as_ref(), if headset.is_some() { 9 } else { output.code() });
+            if let Some(e) = headset {
+                gl.uniform_1_i32(at("u_eye").as_ref(), e.eye as i32);
+                let [left, right, down, up] = e.angles.map(f32::tan);
+                gl.uniform_4_f32(at("u_edges").as_ref(), left, right, down, up);
+                gl.uniform_matrix_3_f32_slice(at("u_head").as_ref(), false, &e.matrix());
+                gl.uniform_3_f32(at("u_from").as_ref(), e.position[0], e.position[1], e.position[2]);
+                gl.uniform_3_f32(at("u_screen").as_ref(), e.screen[0], e.screen[1], e.screen[2]);
+            }
             gl.uniform_1_i32(at("u_lens").as_ref(), match s.lens { Lens::Normal => 0, Lens::LittlePlanet => 1, Lens::FourCameras => 2 });
             gl.uniform_1_i32(at("u_swap").as_ref(), s.swap_eyes.into());
             gl.uniform_1_i32(at("u_mirror").as_ref(), s.mirror.into());

@@ -24,7 +24,7 @@ pub const ACTIONS: &[(&str, &str, &str)] = &[
     ("rotate", "Rotate", "Alt+K"), ("mirror", "Mirror", "Ctrl+Z"), ("flip", "Upside down", "Ctrl+P"), ("shape", "Next picture shape", "Ctrl+F6"),
     ("zoom-in", "Zoom in", "+ ="), ("zoom-out", "Zoom out", "-"), ("pan-left", "Move picture left", "Ctrl+Alt+Left"), ("pan-right", "Move picture right", "Ctrl+Alt+Right"),
     ("pan-up", "Move picture up", "Ctrl+Alt+Up"), ("pan-down", "Move picture down", "Ctrl+Alt+Down"), ("reset-picture", "Reset zoom and position", "0"),
-    ("vr-picture", "Next VR picture", "V"), ("vr-view", "Next VR view", "Shift+V"), ("stereo", "Next 3D source", "J"), ("stereo-output", "Next 3D output", "Shift+J"), ("swap-eyes", "Swap left and right eye", "Ctrl+J"),
+    ("vr-picture", "Next VR picture", "V"), ("vr-view", "Next VR view", "Shift+V"), ("stereo", "Next 3D source", "J"), ("stereo-output", "Next 3D output", "Shift+J"), ("swap-eyes", "Swap left and right eye", "Ctrl+J"), ("headset", "Show in the VR headset", "Ctrl+Shift+V"),
     ("look-left", "Look left", "Alt+Left"), ("look-right", "Look right", "Alt+Right"), ("look-up", "Look up", "Alt+Up"), ("look-down", "Look down", "Alt+Down"), ("look-reset", "Look straight ahead", "Home"),
     ("narrower", "Narrower view angle", "["), ("wider", "Wider view angle", "]"), ("tilt-left", "Tilt left", "Shift+["), ("tilt-right", "Tilt right", "Shift+]"),
     ("save-frame", "Save this frame", "Ctrl+E"), ("save-window", "Save the frame with subtitles", "Ctrl+Shift+E"), ("burst", "Save every frame, on or off", "Ctrl+G"), ("copy-frame", "Copy this frame", "Ctrl+C"), ("contact-sheet", "Make a contact sheet", "Alt+N"), ("record", "Record, on or off", "Shift+R"),

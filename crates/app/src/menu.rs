@@ -10,7 +10,7 @@ use topplayer_vr::{Camera, Layout, Lens};
 /// Entry, label, gap below. Entries that are not actions open a section with that name.
 pub const MAIN: &[(&str, &str, bool)] = &[
     ("open", "Open files…", false), ("Open", "Open more", false), ("Recent", "Recent", false), ("Favorites", "Favorites", false), ("Playlist", "Playlist", false), ("TV", "TV channels", true),
-    ("VR picture", "VR picture", false), ("VR view", "VR view", false), ("3D source", "3D source", false), ("3D output", "3D output", true),
+    ("VR picture", "VR picture", false), ("VR view", "VR view", false), ("3D source", "3D source", false), ("3D output", "3D output", false), ("headset", "Show in the VR headset", true),
     ("Playback", "Playback", false), ("Chapters", "Chapters and bookmarks", false), ("Speed", "Speed", true),
     ("Picture shape", "Picture shape", false), ("Picture", "Picture", false), ("Effects", "Video effects", false), ("Sound", "Sound", false), ("Sound effects", "Sound effects", false), ("Subtitles", "Subtitles", false), ("Second subtitles", "Second subtitles", false), ("subtitle-tools", "Subtitle tools…", true),
     ("Capture", "Capture", false), ("Window", "Window", false), ("Profiles", "Profiles", false), ("adjust", "Quick adjust", false), ("info", "Information", false), ("preferences", "Preferences…", false), ("quit", "Quit", false),
