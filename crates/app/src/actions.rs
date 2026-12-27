@@ -64,6 +64,11 @@ pub fn key_name(text: &str, ctrl: bool, shift: bool, alt: bool) -> Option<String
     Some([(ctrl, "Ctrl+"), (alt, "Alt+"), (shift, "Shift+")].iter().filter(|m| m.0).map(|m| m.1).collect::<String>() + &base)
 }
 
+/// What the window gets when a key with this name is pressed.
+pub fn key_text(name: &str) -> SharedString {
+    NAMED.iter().find(|n| n.1 == name).map_or_else(|| name.into(), |n| n.0.into())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

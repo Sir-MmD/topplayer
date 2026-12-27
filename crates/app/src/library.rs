@@ -160,7 +160,8 @@ impl App {
         };
         if let Some(folder) = folder {
             self.player.set(if kind == "dvd" { "dvd-device" } else { "bluray-device" }, folder).ok();
-            return self.run(&["loadfile", &format!("{kind}://")]);
+            let title = path.split("://").nth(1).and_then(|r| r.split('/').next()).filter(|_| !menu).unwrap_or("");
+            return self.run(&["loadfile", &format!("{kind}://{title}")]);
         }
         self.run(&["loadfile", &if menu { format!("{kind}://") } else { path.to_string() }]);
     }

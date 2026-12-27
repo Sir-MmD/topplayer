@@ -88,6 +88,8 @@ struct State {
     subtitles_hidden: bool,
     notice_until: Option<Instant>,
     last_mouse: Instant,
+    /// Where the pointer is, as parts of the picture area.
+    pointed: (f32, f32),
     preview: Option<f64>,
 }
 
@@ -138,6 +140,10 @@ const PICTURE: [&str; 5] = ["brightness", "contrast", "saturation", "hue", "gamm
 
 fn title_of(file: &str) -> String {
     if let Some((scheme, rest)) = file.split_once("://") {
+        if let Some(disc) = [("dvd", "DVD"), ("bd", "Blu-ray"), ("cdda", "Audio CD")].iter().find(|d| d.0 == scheme) {
+            let folder = rest.split_once('/').and_then(|r| Path::new(r.1).file_name());
+            return folder.map_or_else(|| tr(disc.1), |f| f.to_string_lossy().into_owned());
+        }
         // Never show a password that is part of an address.
         let host = rest.split('/').next().unwrap_or("");
         return host.rfind('@').map_or_else(|| file.to_string(), |i| format!("{scheme}://{}", &rest[i + 1..]));
@@ -747,6 +753,13 @@ impl App {
         }
     }
 
+    /// Point at a place in a disc's menu. mpv wants the place in the picture, without its black bars.
+    fn disc_mouse(&self, what: &str, x: f32, y: f32) {
+        let n = |name: &str| self.player.number(&format!("osd-dimensions/{name}")).unwrap_or(0.0);
+        let inside = |at: f32, size: f64, before: f64, after: f64| ((f64::from(at) * size - before) / (size - before - after).max(1.0)).to_string();
+        self.run(&["discnav", what, &inside(x, n("w"), n("ml"), n("mr")), &inside(y, n("h"), n("mt"), n("mb"))]);
+    }
+
     fn draw(&self) {
         let Some(ui) = self.ui.upgrade() else { return };
         if !ui.get_has_file() {
@@ -1240,7 +1253,17 @@ impl App {
                     self.say("Removed from the playlist");
                 }
             }
-            "disc-menu" => self.run(&["discnav", "menu"]),
+            "disc-menu" => {
+                self.run(&["discnav", "menu"]);
+                // Some discs have only a title menu.
+                slint::Timer::single_shot(Duration::from_millis(400), || {
+                    later(|a| {
+                        if !a.player.flag("disc-menu-active") {
+                            a.run(&["discnav", "title-menu"]);
+                        }
+                    });
+                });
+            }
             "copy-frame" => self.copy_frame(),
             "copy-text" => self.copy_text(),
             "save-timing" => self.save_timing(),
@@ -1435,7 +1458,7 @@ impl App {
                 ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
             }
             "key" => {
-                let text: SharedString = words.get(1).copied().unwrap_or(" ").into();
+                let text = actions::key_text(words.get(1).copied().unwrap_or(" "));
                 ui.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
                 ui.window().dispatch_event(WindowEvent::KeyReleased { text });
             }
@@ -1575,7 +1598,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, guess: Default::default(), eyes: None, both_as: Default::default(), per_eye: false, waiting: files,
             store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), show_facts: false, prompt: Ask::Time, awake: None,
             filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None,
-            burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), preview: None,
+            burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), pointed: (0.0, 0.0), preview: None,
         }),
         config,
         data,
@@ -1647,6 +1670,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         a.show_panels()
     });
     on!(on_turn_knob, |a, i, v| a.turn_knob(i as usize, v));
+    on!(on_pointed, |a, x, y| {
+        a.state.borrow_mut().pointed = (x, y);
+        if a.player.flag("disc-menu-active") {
+            a.disc_mouse("mouse-move", x, y);
+        }
+    });
     on!(on_look_start, |a, x, y| a.state.borrow_mut().drag = Some((x, y, 0.0)));
     on!(on_look_move, |a, x, y| {
         let width = a.ui.upgrade().map_or(1.0, |ui| ui.get_video_w());
@@ -1666,7 +1695,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         // A drag that looked around is not a click.
         let far = a.state.borrow_mut().drag.take().map_or(0.0, |d| d.2);
         if a.player.flag("disc-menu-active") {
-            a.run(&["discnav", "select"])
+            let (x, y) = a.state.borrow().pointed;
+            a.disc_mouse("mouse-click", x, y)
         } else if far < 6.0 {
             a.action(&a.opt("click"))
         }

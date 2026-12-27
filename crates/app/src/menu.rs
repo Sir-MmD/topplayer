@@ -136,13 +136,20 @@ impl App {
             "Chapters" => {
                 let now = self.player.number("chapter").unwrap_or(-1.0) as i64;
                 let count = self.player.number("chapter-list/count").unwrap_or(0.0) as i64;
-                let mut out: Vec<Item> = (0..count)
+                // Films on a disc, or the cuts of a film in one file.
+                let titles = self.player.number("edition-list/count").unwrap_or(0.0) as i64;
+                let playing = self.player.number("edition").unwrap_or(-1.0) as i64;
+                let mut out: Vec<Item> = (0..if titles > 1 { titles } else { 0 })
                     .map(|i| {
+                        let name = self.player.get(&format!("edition-list/{i}/title")).filter(|t| !t.is_empty()).unwrap_or_else(|| trf("Title {}", &[&(i + 1).to_string()]));
+                        item(name, "", i == playing, move |a: &Rc<App>| a.set("edition", &i.to_string()))
+                    })
+                    .collect();
+                out.extend((0..count).map(|i| {
                         let title = self.player.get(&format!("chapter-list/{i}/title")).filter(|t| !t.is_empty()).unwrap_or_else(|| trf("Chapter {}", &[&(i + 1).to_string()]));
                         let at = clock(self.player.number(&format!("chapter-list/{i}/time")).unwrap_or(0.0));
                         item(title, at, i == now, move |a: &Rc<App>| a.set("chapter", &i.to_string()))
-                    })
-                    .collect();
+                }));
                 out.extend(self.acts(&["bookmark"]));
                 out.extend(self.bookmarks().into_iter().map(|t| item("Bookmark", clock(t), false, move |a: &Rc<App>| a.run(&["seek", &t.to_string(), "absolute+exact"]))));
                 if !self.bookmarks().is_empty() {

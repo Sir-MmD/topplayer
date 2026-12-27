@@ -110,6 +110,8 @@ export component Main inherits Window {
     callback look-start(length, length);
     callback look-move(length, length);
     callback video-clicked();
+    /// The pointer moved over the picture, given as parts of its area.
+    callback pointed(float, float);
     callback wheel(float, bool);
     callback key(string, bool, bool, bool) -> bool;
 
@@ -185,6 +187,7 @@ export component Main inherits Window {
                         pointer-event(e) => {
                             if (e.kind == PointerEventKind.move) {
                                 root.mouse-active();
+                                root.pointed(self.mouse-x / self.width, self.mouse-y / self.height);
                                 // Only the picture reports moves, so a bar stays while the pointer is on it.
                                 if (root.over) {
                                     root.bottom-shown = self.mouse-y > self.height - 100px;
@@ -201,6 +204,7 @@ export component Main inherits Window {
                                 } else if (e.button == PointerEventButton.middle) {
                                     root.middle-clicked();
                                 } else if (e.button == PointerEventButton.left) {
+                                    root.pointed(self.mouse-x / self.width, self.mouse-y / self.height);
                                     root.look-start(self.mouse-x, self.mouse-y);
                                 }
                             }
