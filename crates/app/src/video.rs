@@ -89,6 +89,22 @@ impl Screen {
         }
     }
 
+    /// Make everything drawn so far see-through, in a window whose surface has transparency.
+    pub fn fade(&self, opacity: f32) {
+        let gl = &self.gl;
+        unsafe {
+            let mut size = [0; 4];
+            gl.get_parameter_i32_slice(glow::VIEWPORT, &mut size);
+            gl.enable(glow::BLEND);
+            // Keep what is there, times the constant: the surface holds colors already scaled by alpha.
+            gl.blend_func(glow::ZERO, glow::CONSTANT_ALPHA);
+            gl.blend_color(0.0, 0.0, 0.0, opacity);
+            self.renderer.fill(gl);
+            gl.blend_func(glow::ONE, glow::ONE_MINUS_SRC_ALPHA);
+            gl.viewport(size[0], size[1], size[2], size[3]);
+        }
+    }
+
     pub fn swapped(&self) {
         self.video.swapped();
     }

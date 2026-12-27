@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
@@ -11,8 +11,24 @@ pub struct History {
     pub favorites: Vec<String>,
     pub positions: BTreeMap<String, f64>,
     pub bookmarks: BTreeMap<String, Vec<f64>>,
+    pub timers: Vec<crate::library::Timer>,
     #[serde(skip)]
     path: PathBuf,
+}
+
+/// Write a private file beside the old one, then swap, so a crash cannot leave half a file.
+pub fn write(path: &Path, text: &str) {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let save = || -> std::io::Result<()> {
+        std::fs::create_dir_all(path.parent().unwrap_or(path))?;
+        let part = path.with_extension("part");
+        std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&part)?.write_all(text.as_bytes())?;
+        std::fs::rename(part, path)
+    };
+    if let Err(e) = save() {
+        eprintln!("Could not save {}: {e}", path.display());
+    }
 }
 
 impl History {
@@ -23,11 +39,7 @@ impl History {
     }
 
     pub fn save(&self) {
-        std::fs::create_dir_all(self.path.parent().unwrap_or(&self.path)).ok();
-        let part = self.path.with_extension("part");
-        if std::fs::write(&part, toml::to_string(self).unwrap_or_default()).and_then(|()| std::fs::rename(&part, &self.path)).is_err() {
-            eprintln!("Could not save the history to {}", self.path.display());
-        }
+        write(&self.path, &toml::to_string(self).unwrap_or_default());
     }
 
     pub fn played(&mut self, file: &str) {

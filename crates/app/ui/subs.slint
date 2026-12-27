@@ -1,0 +1,187 @@
+import { ListView } from "std-widgets.slint";
+import { Look, Words, Row, Button, Field } from "parts.slint";
+
+export struct SubLine { start: string, end: string, text: string }
+export struct SubFound { name: string, note: string, exact: bool }
+
+export component Subtitles inherits Window {
+    title: "TopPlayer: " + Words.t("Subtitle tools");
+    preferred-width: 1060px;
+    preferred-height: 720px;
+    min-width: 820px;
+    min-height: 480px;
+    background: Look.ground;
+    default-font-family: "Barlow";
+    default-font-size: 15px;
+    in-out property <int> page;
+    in property <string> source;
+    in property <string> status;
+    in property <bool> busy;
+    in property <[SubLine]> lines;
+    in property <int> count;
+    // The chosen line, by its place in the shown list, and its editable copy.
+    in-out property <int> picked: -1;
+    in-out property <string> from;
+    in-out property <string> until;
+    in-out property <string> text;
+    in-out property <string> shift: "0.5";
+    in property <[SubFound]> found;
+    in-out property <string> film;
+    in-out property <string> languages;
+    in-out property <string> target;
+    in-out property <string> spoken;
+    in property <string> model;
+    // `act` runs a tool by name, `pick` chooses a line, `use` loads a search result.
+    callback act(string);
+    callback pick(int);
+    callback use(int);
+    callback search(string);
+
+    HorizontalLayout {
+        Rectangle {
+            width: 210px;
+            background: Look.panel;
+            VerticalLayout {
+                padding: 10px;
+                spacing: 2px;
+                alignment: start;
+                for p[i] in ["Lines", "Find online", "Translate", "From speech"]: Row { height: 38px; name: Words.t(p); on: i == root.page; clicked => { root.page = i; } }
+            }
+        }
+        VerticalLayout {
+            padding: 16px;
+            padding-left: 20px;
+            spacing: 12px;
+            HorizontalLayout {
+                height: 30px;
+                spacing: 12px;
+                Text { text: root.source; color: Look.ink; font-size: 20px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                Text { text: root.status; color: Look.sail; vertical-alignment: center; }
+            }
+            if root.page == 0: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { hint: Words.t("Find words"); edited(t) => { root.search(t); } }
+                    Button { text: Words.t("Read from the video"); clicked => { root.act("load"); } }
+                    Button { text: Words.t("Open a file"); clicked => { root.act("open"); } }
+                    Button { text: Words.t("Merge with a file"); clicked => { root.act("merge"); } }
+                    Button { text: Words.t("Save as"); main: true; enabled: root.count > 0; clicked => { root.act("save"); } }
+                }
+                list := ListView {
+                    vertical-stretch: 1;
+                    for l[i] in root.lines: Rectangle {
+                        width: list.visible-width;
+                        height: 34px;
+                        border-radius: 6px;
+                        background: i == root.picked ? Look.sail : area.has-hover ? Look.hover : transparent;
+                        accessible-role: list-item;
+                        accessible-label: l.start + " " + l.text;
+                        area := TouchArea { clicked => { root.pick(i); } }
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            spacing: 14px;
+                            Text { width: 86px; text: l.start; color: i == root.picked ? Look.on-sail : Look.soft; vertical-alignment: center; }
+                            Text { width: 86px; text: l.end; color: i == root.picked ? Look.on-sail : Look.soft; vertical-alignment: center; }
+                            Text { text: l.text; color: i == root.picked ? Look.on-sail : Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                        }
+                    }
+                }
+                if root.count == 0: Text { text: Words.t("Read the subtitles of the video that is playing, or open a file."); color: Look.soft; }
+                if root.picked >= 0: Rectangle {
+                    border-radius: 12px;
+                    background: Look.panel;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Field { width: 110px; horizontal-stretch: 0; hint: Words.t("Start"); text <=> root.from; accepted => { root.act("apply"); } }
+                            Button { text: Words.t("Start here"); clicked => { root.act("start-now"); } }
+                            Field { width: 110px; horizontal-stretch: 0; hint: Words.t("End"); text <=> root.until; accepted => { root.act("apply"); } }
+                            Button { text: Words.t("End here"); clicked => { root.act("end-now"); } }
+                            Rectangle { horizontal-stretch: 1; }
+                            Button { text: Words.t("Add a line"); clicked => { root.act("add"); } }
+                            Button { text: Words.t("Delete"); clicked => { root.act("delete"); } }
+                            Button { text: Words.t("Apply"); main: true; clicked => { root.act("apply"); } }
+                        }
+                        Field { height: 66px; many: true; hint: Words.t("Text"); text <=> root.text; }
+                    }
+                }
+                if root.count > 0: HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: Words.t("Move by seconds"); color: Look.soft; vertical-alignment: center; }
+                    Field { width: 80px; horizontal-stretch: 0; hint: "0.5"; text <=> root.shift; }
+                    Button { text: Words.t("All lines"); clicked => { root.act("shift-all"); } }
+                    Button { text: Words.t("From this line on"); enabled: root.picked >= 0; clicked => { root.act("shift-rest"); } }
+                    Button { text: Words.t("This line is now"); enabled: root.picked >= 0; clicked => { root.act("line-now"); } }
+                    Rectangle { horizontal-stretch: 1; }
+                    Button { text: Words.t("Undo"); clicked => { root.act("undo"); } }
+                }
+                if root.count > 0: Text { text: Words.t("Subtitles drift apart? Press \"This line is now\" on an early line, then again on a late one."); color: Look.soft; font-size: 13px; }
+            }
+            if root.page == 1: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Field { hint: Words.t("Film or episode name"); text <=> root.film; accepted => { root.act("find"); } }
+                    Field { width: 120px; horizontal-stretch: 0; hint: "en,tr"; text <=> root.languages; accepted => { root.act("find"); } }
+                    Button { text: Words.t("Search"); main: true; enabled: !root.busy; clicked => { root.act("find"); } }
+                }
+                Text { text: Words.t("Searches OpenSubtitles with the name above and a fingerprint of the file. Needs a free key, set in Preferences."); color: Look.soft; font-size: 13px; wrap: word-wrap; }
+                results := ListView {
+                    vertical-stretch: 1;
+                    for f[i] in root.found: Rectangle {
+                        width: results.visible-width;
+                        height: 48px;
+                        HorizontalLayout {
+                            spacing: 12px;
+                            padding: 5px;
+                            Text { text: f.name; color: Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            Text { text: f.note; color: f.exact ? Look.coral : Look.soft; vertical-alignment: center; }
+                            Button { text: Words.t("Use"); enabled: !root.busy; clicked => { root.use(i); } }
+                        }
+                    }
+                }
+            }
+            if root.page == 2: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 10px;
+                alignment: start;
+                Text { text: Words.t("Translates the lines that are open here. The original stays, and both can be shown."); color: Look.ink; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: Words.t("To language"); color: Look.soft; vertical-alignment: center; }
+                    Field { width: 90px; horizontal-stretch: 0; hint: "tr"; text <=> root.target; }
+                    Button { text: Words.t("Translate"); main: true; enabled: !root.busy && root.count > 0; clicked => { root.act("translate"); } }
+                    Button { text: Words.t("Translate and show both"); enabled: !root.busy && root.count > 0; clicked => { root.act("translate-both"); } }
+                }
+                Text { text: Words.t("The text is sent to the service chosen in Preferences, Subtitle tools: LibreTranslate or DeepL."); color: Look.soft; font-size: 13px; wrap: word-wrap; }
+            }
+            if root.page == 3: VerticalLayout {
+                vertical-stretch: 1;
+                spacing: 10px;
+                alignment: start;
+                Text { text: Words.t("Listens to the sound track on this computer and writes subtitles. A long film takes a while."); color: Look.ink; wrap: word-wrap; }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: Words.t("Speech model") + ": " + root.model; color: Look.soft; vertical-alignment: center; }
+                    Button { text: Words.t("Get the model"); enabled: !root.busy; clicked => { root.act("get-model"); } }
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    alignment: start;
+                    Text { text: Words.t("Spoken language"); color: Look.soft; vertical-alignment: center; }
+                    Field { width: 90px; horizontal-stretch: 0; hint: "auto"; text <=> root.spoken; }
+                    Button { text: Words.t("Write subtitles"); main: true; enabled: !root.busy; clicked => { root.act("listen"); } }
+                    Button { text: Words.t("Write in English"); enabled: !root.busy; clicked => { root.act("listen-english"); } }
+                }
+                Text { text: Words.t("Uses the whisper.cpp program, which must be installed."); color: Look.soft; font-size: 13px; }
+            }
+        }
+    }
+}

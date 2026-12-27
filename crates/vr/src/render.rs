@@ -94,6 +94,21 @@ impl Renderer {
         }
     }
 
+    /// Cover the whole viewport, for passes where only blending matters.
+    ///
+    /// # Safety
+    /// The context used for [`Renderer::new`] must be current.
+    pub unsafe fn fill(&self, gl: &glow::Context) {
+        unsafe {
+            gl.disable(glow::SCISSOR_TEST);
+            gl.use_program(Some(self.program));
+            gl.bind_vertex_array(Some(self.vao));
+            gl.draw_arrays(glow::TRIANGLES, 0, 3);
+            gl.bind_vertex_array(None);
+            gl.use_program(None);
+        }
+    }
+
     /// # Safety
     /// The context used for [`Renderer::new`] must be current.
     pub unsafe fn destroy(self, gl: &glow::Context) {

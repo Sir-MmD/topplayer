@@ -1,13 +1,30 @@
 export global Look {
-    out property <color> ground: #211f1f;
-    out property <color> panel: #2a2727;
-    out property <color> raised: #322e2e;
-    out property <color> line: #4a4442;
-    out property <color> hover: #3b3635;
-    out property <color> ink: #f1ebe4;
-    out property <color> soft: #b9aea4;
-    out property <color> coral: #f0644a;
-    out property <color> sail: #f3d9b8;
+    in property <color> ground: #211f1f;
+    in property <color> panel: #2a2727;
+    in property <color> raised: #322e2e;
+    in property <color> line: #4a4442;
+    in property <color> hover: #3b3635;
+    in property <color> ink: #f1ebe4;
+    in property <color> soft: #b9aea4;
+    in property <color> knob: #8a7f78;
+    in property <color> coral: #f0644a;
+    in property <color> sail: #f3d9b8;
+    in property <color> on-sail: #211f1f;
+    out property <color> on-coral: #211f1f;
+}
+
+// Translations. Reading `turn` makes every text update when the language changes.
+export global Words {
+    in property <int> turn;
+    pure callback translate(string) -> string;
+    public pure function t(text: string) -> string { self.turn >= 0 ? self.translate(text) : "" }
+}
+
+// The small label under the pointer.
+export global Tip {
+    in-out property <string> text;
+    in-out property <length> x;
+    in-out property <length> y;
 }
 
 export component IconButton inherits Rectangle {
@@ -23,7 +40,12 @@ export component IconButton inherits Rectangle {
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { root.clicked(); }
-    touch := TouchArea { clicked => { root.clicked(); } }
+    touch := TouchArea {
+        clicked => { root.clicked(); }
+        changed has-hover => {
+            if (self.has-hover) { Tip.x = root.absolute-position.x + root.width / 2; Tip.y = root.absolute-position.y; Tip.text = root.label; } else if (Tip.text == root.label) { Tip.text = ""; }
+        }
+    }
     Path {
         width: 20px;
         height: 20px;
@@ -77,7 +99,7 @@ export component Bar inherits Rectangle {
         width: 6px;
         height: 12px;
         border-radius: 3px;
-        background: k <= root.part ? root.fill : #8a7f78;
+        background: k <= root.part ? root.fill : Look.knob;
     }
     Rectangle {
         x: root.upright ? (parent.width - self.width) / 2 : (parent.width - self.width) * root.part;
@@ -120,9 +142,60 @@ export component Row inherits Rectangle {
         spacing: 10px;
         if root.dotted: VerticalLayout {
             alignment: center;
-            Rectangle { width: 8px; height: 14px; border-radius: 4px; background: root.dot ? Look.coral : #5a5351; }
+            Rectangle { width: 8px; height: 14px; border-radius: 4px; background: root.dot ? Look.coral : Look.line; }
         }
-        Text { text: root.name; color: root.on ? Look.ground : Look.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        Text { text: root.note; color: root.on ? Look.ground : Look.soft; vertical-alignment: center; }
+        Text { text: root.name; color: root.on ? Look.on-sail : Look.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: root.note; color: root.on ? Look.on-sail : Look.soft; vertical-alignment: center; }
     }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <bool> main;
+    in property <bool> enabled: true;
+    callback clicked();
+    height: 36px;
+    min-width: label.preferred-width + 28px;
+    border-radius: 9px;
+    background: main ? Look.coral : touch.has-hover && enabled ? Look.line : Look.hover;
+    opacity: enabled ? 1 : 0.5;
+    accessible-role: button;
+    accessible-label: text;
+    accessible-enabled: enabled;
+    accessible-action-default => { touch.clicked(); }
+    touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
+    label := Text { text: root.text; color: root.main ? Look.on-coral : Look.ink; font-weight: 600; }
+}
+
+export component Field inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> hint;
+    in property <bool> many;
+    callback edited(string);
+    callback accepted(string);
+    height: 36px;
+    min-width: 60px;
+    horizontal-stretch: 1;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: input.has-focus ? Look.sail : Look.line;
+    background: Look.ground;
+    clip: true;
+    forward-focus: input;
+    input := TextInput {
+        x: 11px;
+        y: root.many ? 8px : 0px;
+        width: parent.width - 22px;
+        height: root.many ? parent.height - 16px : parent.height;
+        color: Look.ink;
+        selection-background-color: Look.coral;
+        selection-foreground-color: Look.on-coral;
+        single-line: !root.many;
+        wrap: root.many ? word-wrap : no-wrap;
+        vertical-alignment: root.many ? top : center;
+        accessible-label: root.hint;
+        edited => { root.edited(self.text); }
+        accepted => { root.accepted(self.text); }
+    }
+    if input.text == "" : Text { x: 11px; y: root.many ? 8px : (parent.height - self.height) / 2; text: root.hint; color: Look.soft; }
 }

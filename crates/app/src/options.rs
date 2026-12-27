@@ -33,6 +33,17 @@ const MOUSE: &[(&str, &str)] = &[("Play or pause", "play"), ("Full screen", "ful
 const COLORS: &[(&str, &str)] = &[("White", "#FFFFFF"), ("Yellow", "#FFE97A"), ("Cream", "#F3D9B8"), ("Light blue", "#9AD8FF"), ("Light green", "#B5F0A8"), ("Gray", "#C8C8C8")];
 
 pub const OPTIONS: &[Opt] = &[
+    o("Window", "theme", "Colors", "", Pick(&[("Graphite", "graphite"), ("Midnight", "midnight"), ("Black", "black"), ("Paper", "paper"), ("High contrast", "contrast")]), "graphite"),
+    o("Window", "accent", "Accent color", "", Pick(&[("Coral", "coral"), ("Sea", "sea"), ("Moss", "moss"), ("Gold", "gold"), ("Violet", "violet")]), "coral"),
+    o("Window", "opacity", "Window opacity", "Lower lets the desktop show through", Range(20.0, 100.0, 5.0, "%"), "100"),
+    o("Window", "language", "Language", "", Pick(&[("Automatic", "auto"), ("English", "en"), ("Deutsch", "de"), ("Español", "es"), ("Türkçe", "tr")]), "auto"),
+    o("Window", "on-top", "Always on top", "", Switch, "no"),
+    o("Window", "compact", "Compact mode", "Bars stay hidden until the pointer is at an edge", Switch, "no"),
+    o("Window", "fit-window", "Fit the window to the video", "When a file opens", Switch, "no"),
+    o("Window", "one-window", "Use one window", "New files open in the running player", Switch, "yes"),
+    o("Window", "media-keys", "Media keys", "Control from the keyboard and desktop. Needs a restart", Switch, "yes"),
+    o("Window", "pad", "Gamepad", "The right stick looks around in VR", Switch, "yes"),
+
     o("Playback", "resume", "Resume where I stopped", "For files longer than five minutes", Switch, "yes"),
     o("Playback", "autoplay", "Play the next file", "Continue through the playlist", Switch, "yes"),
     o("Playback", "repeat", "Repeat", "", Pick(&[("Off", "off"), ("This file", "one"), ("Whole playlist", "all")]), "off"),
@@ -42,6 +53,7 @@ pub const OPTIONS: &[Opt] = &[
     o("Playback", "skip-medium", "Medium skip", "With Ctrl", Pick(SECONDS), "30"),
     o("Playback", "skip-long", "Long skip", "With Shift", Pick(SECONDS), "60"),
     o("Playback", "mpv.hr-seek", "Exact seeking", "Slower, but lands on the exact frame", Pick(&[("When needed", "default"), ("Always", "yes"), ("Never", "no")]), "default"),
+    o("Playback", "time-left", "Show time left", "Instead of time played", Switch, "no"),
     o("Playback", "thumbnails", "Seek thumbnails", "Pictures above the seek bar", Switch, "yes"),
     o("Playback", "chapter-marks", "Chapter marks", "Show them on the seek bar", Switch, "yes"),
     o("Playback", "mpv.audio-pitch-correction", "Keep pitch when speed changes", "Voices stay natural", Switch, "yes"),
@@ -61,6 +73,7 @@ pub const OPTIONS: &[Opt] = &[
     o("Video", "mpv.hdr-compute-peak", "Measure HDR brightness", "Per scene, on the graphics card", Pick(&[("Automatic", "auto"), ("On", "yes"), ("Off", "no")]), "auto"),
     o("Video", "mpv.target-prim", "Screen colors", "", Pick(&[("Automatic", "auto"), ("sRGB", "bt.709"), ("Display P3", "display-p3"), ("BT.2020", "bt.2020")]), "auto"),
     o("Video", "shaders", "Shader files", "mpv GLSL shaders, separated by colons", Text, ""),
+    o("Video", "vf.script", "VapourSynth script", "A .vpy file that changes the picture", Text, ""),
     o("Video", "mpv.video-sync", "Frame timing", "", Pick(&[("Follow sound", "audio"), ("Follow the display", "display-resample")]), "audio"),
 
     o("Picture", "mpv.video-rotate", "Rotate", "", Pick(&[("As recorded", "0"), ("90°", "90"), ("180°", "180"), ("270°", "270")]), "0"),
@@ -87,6 +100,8 @@ pub const OPTIONS: &[Opt] = &[
     o("Effects", "vf.double", "Double the frame rate", "Smoother motion, heavy on the processor", Switch, "no"),
 
     o("Sound", "mpv.audio-device", "Output", "Name from the sound system, or auto", Text, "auto"),
+    o("Sound", "second-output", "Second output", "Plays there at the same time, empty is off", Text, ""),
+    o("Sound", "visual", "Picture for music", "When a sound file has no video", Pick(&[("Off", "off"), ("Spectrum", "spectrum"), ("Bars", "bars"), ("Waves", "waves"), ("Scope", "scope")]), "off"),
     o("Sound", "mpv.audio-channels", "Speakers", "", Pick(&[("Automatic", "auto-safe"), ("Stereo", "stereo"), ("Mono", "mono"), ("5.1", "5.1"), ("7.1", "7.1")]), "auto-safe"),
     o("Sound", "mpv.audio-spdif", "Pass through to a receiver", "", Pick(&[("Off", ""), ("Dolby and DTS", "ac3,dts"), ("All formats", "ac3,eac3,dts,dts-hd,truehd")]), ""),
     o("Sound", "mpv.audio-exclusive", "Exclusive output", "Other apps go silent", Switch, "no"),
@@ -121,9 +136,19 @@ pub const OPTIONS: &[Opt] = &[
     o("Subtitles", "mpv.sub-codepage", "Text encoding", "For old files with wrong letters", Pick(&[("Automatic", "auto"), ("UTF-8", "utf-8"), ("Western", "cp1252"), ("Turkish", "cp1254"), ("Arabic", "cp1256"), ("Cyrillic", "cp1251"), ("Greek", "cp1253"), ("Korean", "cp949"), ("Japanese", "shift-jis"), ("Chinese", "gb18030")]), "auto"),
     o("Subtitles", "mpv.sub-fix-timing", "Close short gaps", "", Switch, "no"),
 
-    o("VR and 3D", "vr-detect", "Detect from the file name", "", Switch, "yes"),
+    o("Subtitle tools", "sub-languages", "Search languages", "Codes such as en,tr", Text, "en"),
+    o("Subtitle tools", "opensubtitles-key", "OpenSubtitles key", "Free from opensubtitles.com, under API consumers", Text, ""),
+    o("Subtitle tools", "translate-service", "Translate with", "", Pick(&[("LibreTranslate", "libre"), ("DeepL", "deepl")]), "libre"),
+    o("Subtitle tools", "translate-address", "LibreTranslate address", "Such as http://localhost:5000", Text, ""),
+    o("Subtitle tools", "translate-key", "Translation key", "DeepL needs one, LibreTranslate sometimes", Text, ""),
+    o("Subtitle tools", "translate-to", "Translate to", "A code such as tr", Text, "en"),
+    o("Subtitle tools", "speech-model", "Speech model", "Larger is slower and more exact", Pick(&[("Tiny, 75 MB", "tiny"), ("Base, 142 MB", "base"), ("Small, 466 MB", "small"), ("Medium, 1.5 GB", "medium"), ("Large turbo, 1.6 GB", "large-v3-turbo")]), "base"),
+    o("Subtitle tools", "speech-program", "whisper.cpp program", "", Text, "whisper-cli"),
+
+    o("VR and 3D", "vr-detect", "Detect VR and 3D", "From the file and its name", Switch, "yes"),
     o("VR and 3D", "vr-output", "3D output for new files", "", Pick(&[("Left eye", "0"), ("Side by side", "2"), ("Top and bottom", "3"), ("Alternate rows", "4"), ("Checkerboard", "6"), ("Red/cyan glasses", "8")]), "0"),
     o("VR and 3D", "vr-angle", "Starting view angle", "", Range(50.0, 130.0, 5.0, "°"), "90"),
+    o("VR and 3D", "headset-screen", "Cinema screen in the headset", "Width of flat and 3D films in your view", Range(30.0, 120.0, 5.0, "°"), "70"),
     o("VR and 3D", "vr-invert", "Drag moves the camera", "Instead of the picture", Switch, "no"),
 
     o("Mouse", "click", "Click", "Over the picture", Pick(MOUSE), "play"),
@@ -135,6 +160,7 @@ pub const OPTIONS: &[Opt] = &[
     o("Files", "history", "Remember what I played", "Kept on this computer only", Switch, "yes"),
     o("Files", "pictures", "Folder for saved frames", "Empty uses Pictures/TopPlayer", Text, ""),
     o("Files", "mpv.screenshot-format", "Saved frame format", "", Pick(&[("PNG", "png"), ("JPEG", "jpg"), ("WebP", "webp"), ("AVIF", "avif")]), "png"),
+    o("Files", "channels", "TV channel list", "A channels.conf file", Text, ""),
     o("Files", "mpv.demuxer-max-bytes", "Read ahead", "Helps on slow networks", Pick(&[("50 MB", "50MiB"), ("150 MB", "150MiB"), ("500 MB", "500MiB"), ("1 GB", "1GiB")]), "150MiB"),
     o("Files", "mpv.ytdl-format", "Web video quality", "Needs yt-dlp", Pick(&[("Best", "bestvideo+bestaudio/best"), ("Up to 1080p", "bestvideo[height<=1080]+bestaudio/best"), ("Up to 720p", "bestvideo[height<=720]+bestaudio/best"), ("Sound only", "bestaudio/best")]), "bestvideo+bestaudio/best"),
     o("Files", "mpv.http-proxy", "Web proxy", "Such as http://host:port", Text, ""),
@@ -188,17 +214,23 @@ impl Store {
         self.save();
     }
 
+    /// Every changed setting, as the text of a profile file. Keys for web services stay out.
+    pub fn export(&self) -> String {
+        let values: BTreeMap<_, _> = self.values.iter().filter(|v| !v.0.ends_with("-key")).collect();
+        toml::to_string_pretty(&values).unwrap_or_default()
+    }
+
+    /// Use a profile: its settings replace all others, except web service keys. Gives back what is not a setting.
+    pub fn import(&mut self, text: &str) -> Result<BTreeMap<String, String>, toml::de::Error> {
+        let (new, rest): (BTreeMap<_, _>, BTreeMap<_, _>) = toml::from_str::<BTreeMap<String, String>>(text)?.into_iter().partition(|v| !v.0.starts_with("now."));
+        self.values.retain(|k, _| k.ends_with("-key"));
+        self.values.extend(new);
+        self.save();
+        Ok(rest)
+    }
+
     fn save(&self) {
-        let write = || -> std::io::Result<()> {
-            std::fs::create_dir_all(self.path.parent().unwrap_or(&self.path))?;
-            // Write beside, then swap, so a crash cannot leave half a file.
-            let part = self.path.with_extension("part");
-            std::fs::write(&part, toml::to_string_pretty(&self.values).unwrap_or_default())?;
-            std::fs::rename(part, &self.path)
-        };
-        if let Err(e) = write() {
-            eprintln!("Could not save settings: {e}");
-        }
+        crate::history::write(&self.path, &toml::to_string_pretty(&self.values).unwrap_or_default());
     }
 
     /// The video filter chain for the current effects, empty when none is on.
@@ -221,7 +253,11 @@ impl Store {
         if on("vf.hflip") { f.push("hflip".into()) }
         if on("vf.vflip") { f.push("vflip".into()) }
         if on("vf.double") { f.push("minterpolate=fps=2*source_fps:mi_mode=blend".into()) }
-        if f.is_empty() { String::new() } else { format!("lavfi=[{}]", f.join(",")) }
+        let mut chain = Vec::new();
+        if !f.is_empty() { chain.push(format!("lavfi=[{}]", f.join(","))) }
+        let script = self.get("vf.script");
+        if std::path::Path::new(&script).is_file() { chain.push(format!("vapoursynth=[{script}]")) }
+        chain.join(",")
     }
 
     /// The sound filter chain, with equalizer gains in decibels at the given frequencies.

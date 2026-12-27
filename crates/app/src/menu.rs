@@ -1,17 +1,19 @@
 //! The right-click menu: its sections and what each entry does.
 
 use crate::options::{self, Kind};
-use crate::{App, clock, outputs, projections, title_of};
+use crate::lang::trf;
+use crate::{App, Ask, clock, outputs, projections, title_of};
+use std::path::Path;
 use std::rc::Rc;
 use topplayer_vr::{Camera, Layout, Lens};
 
 /// Entry, label, gap below. Entries that are not actions open a section with that name.
 pub const MAIN: &[(&str, &str, bool)] = &[
-    ("open", "Open files…", false), ("Open", "Open more", false), ("Recent", "Recent", false), ("Favorites", "Favorites", true),
+    ("open", "Open files…", false), ("Open", "Open more", false), ("Recent", "Recent", false), ("Favorites", "Favorites", false), ("Playlist", "Playlist", false), ("TV", "TV channels", true),
     ("VR picture", "VR picture", false), ("VR view", "VR view", false), ("3D source", "3D source", false), ("3D output", "3D output", true),
     ("Playback", "Playback", false), ("Chapters", "Chapters and bookmarks", false), ("Speed", "Speed", true),
-    ("Picture shape", "Picture shape", false), ("Picture", "Picture", false), ("Effects", "Video effects", false), ("Sound", "Sound", false), ("Sound effects", "Sound effects", false), ("Subtitles", "Subtitles", false), ("Second subtitles", "Second subtitles", true),
-    ("Capture", "Capture", false), ("Window", "Window", false), ("adjust", "Quick adjust", false), ("info", "Information", false), ("preferences", "Preferences…", false), ("quit", "Quit", false),
+    ("Picture shape", "Picture shape", false), ("Picture", "Picture", false), ("Effects", "Video effects", false), ("Sound", "Sound", false), ("Sound effects", "Sound effects", false), ("Subtitles", "Subtitles", false), ("Second subtitles", "Second subtitles", false), ("subtitle-tools", "Subtitle tools…", true),
+    ("Capture", "Capture", false), ("Window", "Window", false), ("Profiles", "Profiles", false), ("adjust", "Quick adjust", false), ("info", "Information", false), ("preferences", "Preferences…", false), ("quit", "Quit", false),
 ];
 
 pub const SHAPES: &[(&str, &str, f64)] = &[("As recorded", "-1", -1.0), ("4:3", "4:3", 4.0 / 3.0), ("16:9", "16:9", 16.0 / 9.0), ("16:10", "16:10", 1.6), ("1.85:1", "1.85", 1.85), ("2.35:1", "2.35", 2.35)];
@@ -26,8 +28,20 @@ pub struct Item {
     act: Act,
 }
 
-fn item(name: impl Into<String>, note: impl Into<String>, on: bool, act: impl Fn(&Rc<App>) + 'static) -> Item {
+pub fn item(name: impl Into<String>, note: impl Into<String>, on: bool, act: impl Fn(&Rc<App>) + 'static) -> Item {
     Item { name: name.into(), note: note.into(), on, act: Box::new(act) }
+}
+
+fn files(list: &[String]) -> Vec<Item> {
+    list.iter().map(|f| { let file = f.clone(); item(title_of(f), "", false, move |a: &Rc<App>| a.open(vec![file.clone()])) }).collect()
+}
+
+/// DVD images keep their structure in a VIDEO_TS folder, whose name is near the start of the image.
+fn is_dvd(path: &str) -> bool {
+    use std::io::Read;
+    let mut head = Vec::new();
+    std::fs::File::open(path).and_then(|f| f.take(4 << 20).read_to_end(&mut head)).ok();
+    head.windows(8).any(|w| w == b"VIDEO_TS") || Path::new(path).join("VIDEO_TS").exists()
 }
 
 impl App {
@@ -65,10 +79,6 @@ impl App {
             .collect()
     }
 
-    fn files(list: &[String]) -> Vec<Item> {
-        list.iter().map(|f| { let file = f.clone(); item(title_of(f), "", false, move |a: &Rc<App>| a.add(vec![file.clone()], true)) }).collect()
-    }
-
     pub fn choices(&self, section: &str) -> Vec<Item> {
         let s = self.state.borrow();
         let (vr, full) = (s.vr, s.full_eyes == Some(true));
@@ -76,14 +86,19 @@ impl App {
         drop(s);
         match section {
             "Open" => {
-                let mut out = self.acts(&["open-folder", "open-link", "open-subtitle", "open-sound"]);
-                for (name, link) in [("DVD", "dvd://"), ("Blu-ray", "bd://"), ("Audio CD", "cdda://"), ("Webcam", "av://v4l2:/dev/video0"), ("Digital TV", "dvb://")] {
-                    out.push(item(name, "", false, move |a: &Rc<App>| a.add(vec![link.into()], true)));
+                let mut out = self.acts(&["open-folder", "open-link", "network", "open-subtitle", "open-sound"]);
+                for (name, link) in [("DVD", "dvd://"), ("DVD, start in its menu", "dvd://menu"), ("Blu-ray", "bd://"), ("Blu-ray, start in its menu", "bd://menu"), ("Audio CD", "cdda://"), ("Webcam", "av://v4l2:/dev/video0")] {
+                    out.push(item(name, "", false, move |a: &Rc<App>| a.open(vec![link.into()])));
                 }
+                out.push(item("Disc image or folder…", "", false, |a: &Rc<App>| a.pick_files("Open a disc image", false, |a, f| a.open(vec![format!("{}://menu/{}", if is_dvd(&f[0]) { "dvd" } else { "bd" }, f[0])]))));
+                out.extend(self.timer_choices());
                 out
             }
+            "Playlist" => self.list_choices(),
+            "TV" => self.tv_choices(),
+            "Profiles" => self.profile_choices(),
             "Recent" => {
-                let mut out = Self::files(&recent);
+                let mut out = files(&recent);
                 if !out.is_empty() {
                     out.push(item("Clear this list", "", false, |a: &Rc<App>| {
                         let mut s = a.state.borrow_mut();
@@ -94,7 +109,7 @@ impl App {
                 }
                 out
             }
-            "Favorites" => self.acts(&["favorite"]).into_iter().chain(Self::files(&favorites)).collect(),
+            "Favorites" => self.acts(&["favorite"]).into_iter().chain(files(&favorites)).collect(),
             "VR picture" => projections().into_iter().map(|(n, p)| item(n, "", p == vr.projection, move |a: &Rc<App>| a.change_vr(None, |v| v.projection = p))).collect(),
             "VR view" => [("Normal", Lens::Normal), ("Little planet", Lens::LittlePlanet), ("Four cameras", Lens::FourCameras)]
                 .into_iter()
@@ -158,13 +173,13 @@ impl App {
                 let mut out: Vec<Item> = self.tracks("audio").into_iter().map(|(name, codec, on, id)| item(name, codec, on, move |a: &Rc<App>| a.set("aid", &id))).collect();
                 out.extend(self.acts(&["open-sound", "mute"]));
                 let device = self.opt("mpv.audio-device");
-                let count = self.player.number("audio-device-list/count").unwrap_or(0.0) as usize;
-                out.extend((0..count.min(12)).filter_map(|i| {
-                    let name = self.player.get(&format!("audio-device-list/{i}/name"))?;
-                    let label = self.player.get(&format!("audio-device-list/{i}/description"))?;
-                    Some(item(label, "output", name == device, move |a: &Rc<App>| a.set_opt("mpv.audio-device", &name)))
-                }));
-                out.extend(self.settings("Sound", |k| ["mpv.audio-channels", "mpv.audio-spdif", "mpv.audio-exclusive"].contains(&k)));
+                out.extend(self.sound_devices().into_iter().map(|(name, label)| item(label, "output", name == device, move |a: &Rc<App>| a.set_opt("mpv.audio-device", &name))));
+                out.extend(self.settings("Sound", |k| ["mpv.audio-channels", "mpv.audio-spdif", "mpv.audio-exclusive", "visual"].contains(&k)));
+                let second = self.opt("second-output");
+                if !second.is_empty() {
+                    out.push(item("Second output off", "", true, |a: &Rc<App>| a.set_opt("second-output", "")));
+                }
+                out.extend(self.sound_devices().into_iter().filter(|d| d.0 != "auto").map(|(name, label)| item(label, "second output", name == second, move |a: &Rc<App>| a.set_opt("second-output", &name))));
                 out
             }
             "Subtitles" | "Second subtitles" => {
@@ -174,15 +189,37 @@ impl App {
                 let mut out = vec![item("Off", "", now == "no", move |a: &Rc<App>| a.set(property, "no"))];
                 out.extend(self.tracks("sub").into_iter().map(|(name, codec, _, id)| item(name, codec, id == now, move |a: &Rc<App>| a.set(property, &id))));
                 if !second {
-                    out.extend(self.acts(&["open-subtitle", "subtitles", "subtitle-earlier", "subtitle-later", "subtitle-reset", "copy-subtitle"]));
+                    out.extend(self.acts(&["open-subtitle", "subtitles", "subtitle-earlier", "subtitle-later", "subtitle-reset", "save-timing", "copy-text", "copy-subtitle"]));
                     out.extend(self.settings("Subtitles", |k| !["mpv.sub-fix-timing", "mpv.sub-align-x"].contains(&k)));
                 }
                 out
             }
-            "Capture" => self.acts(&["save-frame", "save-window", "burst", "contact-sheet", "record"]),
-            "Window" => self.acts(&["fullscreen", "half-size", "full-size", "one-half-size", "double-size", "minimise", "playlist"]),
+            "Capture" => self.acts(&["save-frame", "save-window", "copy-frame", "burst", "contact-sheet", "record", "repeat-section", "clip", "clip-mp4", "clip-gif", "save-sound", "save-mp3"]),
+            "Window" => self.acts(&["fullscreen", "half-size", "full-size", "one-half-size", "double-size", "minimise", "playlist"]).into_iter().chain(self.settings("Window", |k| !["one-window", "media-keys"].contains(&k))).collect(),
             _ => Vec::new(),
         }
+    }
+
+    fn sound_devices(&self) -> Vec<(String, String)> {
+        let count = self.player.number("audio-device-list/count").unwrap_or(0.0) as usize;
+        (0..count.min(12)).filter_map(|i| Some((self.player.get(&format!("audio-device-list/{i}/name"))?, self.player.get(&format!("audio-device-list/{i}/description"))?))).collect()
+    }
+
+    /// Saved sets of settings.
+    fn profile_choices(&self) -> Vec<Item> {
+        let mut names: Vec<_> = std::fs::read_dir(self.config.join("profiles")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "toml")).collect();
+        names.sort();
+        let mut out = vec![item("Save the settings as…", "", false, |a: &Rc<App>| a.ask(Ask::Profile))];
+        for file in &names {
+            let file = file.clone();
+            out.push(item(title_of(&file.to_string_lossy()), "", false, move |a: &Rc<App>| a.use_profile(&file)));
+        }
+        for file in names {
+            out.push(item(trf("Delete {}", &[&title_of(&file.to_string_lossy())]), "", false, move |_: &Rc<App>| {
+                std::fs::remove_file(&file).ok();
+            }));
+        }
+        out
     }
 
     pub fn choose(self: &Rc<Self>, i: usize) {

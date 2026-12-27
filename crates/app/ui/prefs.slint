@@ -1,4 +1,4 @@
-import { Look, IconButton, Bar, Row } from "parts.slint";
+import { Look, Words, Bar, Row, Button } from "parts.slint";
 
 export struct Pref {
     key: string, name: string, help: string,
@@ -8,7 +8,7 @@ export struct Pref {
 }
 
 export component Preferences inherits Window {
-    title: "TopPlayer preferences";
+    title: "TopPlayer: " + Words.t("Preferences");
     preferred-width: 1000px;
     preferred-height: 680px;
     min-width: 700px;
@@ -43,15 +43,15 @@ export component Preferences inherits Window {
                         height: 40px;
                         border-radius: 8px;
                         background: Look.ground;
-                        find := TextInput { x: 12px; width: parent.width - 24px; color: Look.ink; single-line: true; vertical-alignment: center; accessible-label: "Search settings"; edited => { root.search(self.text); } }
-                        if find.text == "": Text { x: 12px; text: "Search settings"; color: Look.soft; }
+                        find := TextInput { x: 12px; width: parent.width - 24px; color: Look.ink; single-line: true; vertical-alignment: center; accessible-label: Words.t("Search settings"); edited => { root.search(self.text); } }
+                        if find.text == "": Text { x: 12px; text: Words.t("Search settings"); color: Look.soft; }
                     }
                     Rectangle { height: 8px; }
                     for p[i] in root.pages: Row { height: 38px; name: p; on: i == root.page && find.text == ""; clicked => { find.text = ""; root.pick-page(i); } }
                 }
             }
             VerticalLayout {
-                Text { height: 62px; text: "    " + (find.text != "" ? "Results" : root.pages[root.page]); font-size: 26px; font-weight: 600; color: Look.ink; vertical-alignment: center; }
+                Text { height: 62px; text: "    " + (find.text != "" ? Words.t("Results") : root.pages[root.page]); font-size: 26px; font-weight: 600; color: Look.ink; vertical-alignment: center; }
                 area := Flickable {
                     vertical-stretch: 1;
                     content-height: root.rows.length * 58px + 10px;
@@ -75,7 +75,7 @@ export component Preferences inherits Window {
                                     width: 52px;
                                     height: 28px;
                                     border-radius: 8px;
-                                    background: r.on ? Look.coral : #5a5351;
+                                    background: r.on ? Look.coral : Look.line;
                                     accessible-role: switch;
                                     accessible-label: r.name;
                                     accessible-checked: r.on;
@@ -92,7 +92,7 @@ export component Preferences inherits Window {
                                     press := TouchArea {
                                         clicked => { if (r.kind == 4) { keys.focus(); root.record(r.key); } else { list.show(); } }
                                     }
-                                    Text { x: 12px; width: parent.width - 24px; text: root.recording == r.key && r.kind == 4 ? "Press a key" : r.text; color: root.recording == r.key && r.kind == 4 ? Look.ground : Look.ink; overflow: elide; }
+                                    Text { x: 12px; width: parent.width - 24px; text: root.recording == r.key && r.kind == 4 ? Words.t("Press a key") : r.text; color: root.recording == r.key && r.kind == 4 ? Look.on-sail : Look.ink; overflow: elide; }
                                     list := PopupWindow {
                                         y: parent.height + 4px;
                                         width: 210px;
@@ -138,18 +138,9 @@ export component Preferences inherits Window {
                         padding: 10px;
                         padding-left: 20px;
                         spacing: 10px;
-                        Row { width: 150px; height: 40px; name: "Restore defaults"; clicked => { root.restore(); } }
-                        Text { text: "Changes are saved as you make them"; color: Look.soft; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; horizontal-stretch: 1; }
-                        Rectangle {
-                            width: 90px;
-                            height: 40px;
-                            border-radius: 12px;
-                            background: Look.coral;
-                            accessible-role: button;
-                            accessible-label: "Done";
-                            TouchArea { clicked => { root.done(); } }
-                            Text { text: "Done"; color: Look.ground; font-weight: 600; }
-                        }
+                        Row { width: 210px; height: 40px; name: Words.t("Restore defaults"); clicked => { root.restore(); } }
+                        Text { text: Words.t("Changes are saved as you make them"); color: Look.soft; font-size: 13px; vertical-alignment: center; horizontal-alignment: center; horizontal-stretch: 1; }
+                        Button { text: Words.t("Done"); main: true; min-width: 90px; clicked => { root.done(); } }
                     }
                 }
             }

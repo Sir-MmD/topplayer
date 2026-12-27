@@ -1,10 +1,25 @@
 mod actions;
-mod menu;
+mod desktop;
+mod drop;
+mod export;
 mod history;
+mod info;
+mod lang;
+mod library;
+mod lists;
+#[macro_use]
+mod look;
+mod menu;
+mod mpris;
+mod online;
 mod options;
+mod pad;
+mod subs;
+mod subtools;
 mod thumbs;
 mod video;
 
+use lang::{tr, trf};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -15,14 +30,31 @@ use topplayer_vr::{AnaglyphColors, AnaglyphStyle, Camera, Layout, Lens, Output, 
 
 slint::include_modules!();
 
-const MEDIA: &[&str] = &[
-    "mkv", "mp4", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "wmv", "flv", "mpg", "mpeg", "vob", "ogv", "3gp", "insv", "mp3", "flac", "opus", "ogg", "m4a", "wav", "aac", "ape", "wv",
-];
 type Knobs = Vec<(&'static str, f32, f32, f32, &'static str)>;
 const TABS: [&str; 5] = ["Picture", "Sound", "Subtitles", "Playback", "VR and 3D"];
 const BANDS: [(&str, u32); 10] = [("31", 31), ("62", 62), ("125", 125), ("250", 250), ("500", 500), ("1k", 1000), ("2k", 2000), ("4k", 4000), ("8k", 8000), ("16k", 16000)];
 
+/// What the small text box is asking for.
+#[derive(Clone)]
+enum Ask {
+    Time,
+    Link,
+    Folder,
+    NewList,
+    RenameList,
+    Profile,
+    /// When to record this address, with its name.
+    Record(String, String),
+}
+
 struct State {
+    lists: lists::Lists,
+    /// The playlist entry whose menu is open.
+    item: Option<usize>,
+    /// Decode on the processor for now, whatever the setting says.
+    soft: bool,
+    /// Files from the command line, opened once the window can draw.
+    waiting: Vec<String>,
     store: options::Store,
     history: history::History,
     page: usize,
@@ -33,11 +65,8 @@ struct State {
     power: Option<(Instant, &'static str)>,
     playing_file: String,
     show_facts: bool,
-    prompt: &'static str,
+    prompt: Ask,
     awake: Option<std::process::Child>,
-    folder_done: bool,
-    files: Vec<String>,
-    current: Option<usize>,
     filter: String,
     vr: Settings,
     full_eyes: Option<bool>,
@@ -56,6 +85,13 @@ struct State {
 struct App {
     ui: slint::Weak<Main>,
     prefs: Preferences,
+    subtools: Subtitles,
+    editor: RefCell<subtools::Editor>,
+    second: RefCell<Option<desktop::Second>>,
+    desktop: Option<std::sync::mpsc::Sender<mpris::Now>>,
+    told: RefCell<mpris::Now>,
+    config: PathBuf,
+    data: PathBuf,
     player: Player,
     state: RefCell<State>,
     screen: RefCell<Option<video::Screen>>,
@@ -82,28 +118,22 @@ fn clock(seconds: f64) -> String {
     format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 
-fn title_of(file: &str) -> String {
-    if file.contains("://") {
-        return file.to_string();
-    }
-    Path::new(file).file_stem().map_or_else(|| file.to_string(), |s| s.to_string_lossy().into_owned())
+/// Good enough for shuffling a playlist.
+fn random() -> u64 {
+    use std::hash::{BuildHasher, Hasher};
+    std::hash::RandomState::new().build_hasher().finish()
 }
 
-/// Media files for a path: itself, or everything playable inside a folder.
-fn expand(path: &str) -> Vec<String> {
-    if path.contains("://") || !Path::new(path).is_dir() {
-        return vec![path.to_string()];
+/// The picture controls, by mpv name.
+const PICTURE: [&str; 5] = ["brightness", "contrast", "saturation", "hue", "gamma"];
+
+fn title_of(file: &str) -> String {
+    if let Some((scheme, rest)) = file.split_once("://") {
+        // Never show a password that is part of an address.
+        let host = rest.split('/').next().unwrap_or("");
+        return host.rfind('@').map_or_else(|| file.to_string(), |i| format!("{scheme}://{}", &rest[i + 1..]));
     }
-    let mut out: Vec<String> = std::fs::read_dir(path)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| MEDIA.contains(&e.to_string_lossy().to_lowercase().as_str())))
-        .map(|p| p.to_string_lossy().into_owned())
-        .collect();
-    out.sort_by_key(|p| p.to_lowercase());
-    out
+    Path::new(file).file_stem().map_or_else(|| file.to_string(), |s| s.to_string_lossy().into_owned())
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -152,8 +182,11 @@ fn outputs() -> Vec<(String, Output)> {
 impl App {
     fn say(&self, text: impl Into<SharedString>) {
         if let Some(ui) = self.ui.upgrade() {
+            let text = tr(&text.into() as &SharedString);
+            // Long messages, such as file names, stay longer.
+            let time = 1500 + 40 * text.len().saturating_sub(20) as u64;
             ui.set_notice(text.into());
-            self.state.borrow_mut().notice_until = Some(Instant::now() + Duration::from_millis(1500));
+            self.state.borrow_mut().notice_until = Some(Instant::now() + Duration::from_millis(time));
         }
     }
 
@@ -169,95 +202,9 @@ impl App {
         }
     }
 
-    fn add(&self, paths: Vec<String>, play: bool) {
-        let first = {
-            let mut s = self.state.borrow_mut();
-            let first = s.files.len();
-            let whole = s.store.get("folder") == "yes" && paths.len() == 1 && !paths[0].contains("://") && !s.folder_done;
-            if whole && let Some(folder) = Path::new(&paths[0]).parent().filter(|_| Path::new(&paths[0]).is_file()) {
-                s.folder_done = true;
-                let all = expand(&folder.to_string_lossy());
-                let at = all.iter().position(|f| *f == paths[0]).unwrap_or(0);
-                s.files.extend(all);
-                drop(s);
-                self.show_list();
-                if play {
-                    self.play(first + at);
-                }
-                return;
-            }
-            s.files.extend(paths.iter().flat_map(|p| expand(p)));
-            (s.files.len() > first).then_some(first)
-        };
-        self.show_list();
-        if let (true, Some(i)) = (play, first) {
-            self.play(i);
-        }
-    }
-
-    fn play(&self, index: usize) {
-        let Some(file) = self.state.borrow().files.get(index).cloned() else { return };
-        self.remember();
-        self.state.borrow_mut().current = Some(index);
-        self.set("pause", "no");
-        self.run(&["loadfile", &file]);
-        self.show_list();
-    }
-
-    /// The next file to play: honors shuffle and repeat. `by` is 1 or -1.
-    fn step(&self, by: isize) -> bool {
-        let next = {
-            let mut s = self.state.borrow_mut();
-            let (len, Some(current)) = (s.files.len(), s.current) else { return false };
-            let wrap = s.store.get("repeat") == "all";
-            if s.store.get("shuffle") == "yes" && by > 0 {
-                s.played.push(current);
-                let mut left: Vec<usize> = (0..len).filter(|i| !s.played.contains(i)).collect();
-                if left.is_empty() && wrap {
-                    s.played.clear();
-                    left = (0..len).filter(|i| *i != current || len == 1).collect();
-                }
-                let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_nanos()) as usize;
-                (!left.is_empty()).then(|| left[seed / 1000 % left.len()])
-            } else if s.store.get("shuffle") == "yes" && let Some(back) = s.played.pop() {
-                Some(back)
-            } else {
-                match current.checked_add_signed(by).filter(|n| *n < len) {
-                    None if wrap && len > 0 => Some(if by > 0 { 0 } else { len - 1 }),
-                    other => other,
-                }
-            }
-        };
-        if let Some(i) = next {
-            self.play(i);
-        }
-        next.is_some()
-    }
-
-    /// A file played to its end.
-    fn finished(&self) {
-        if self.opt("repeat") == "one" {
-            self.run(&["seek", "0", "absolute"]);
-            self.set("pause", "no");
-            return;
-        }
-        if self.on("autoplay") && self.step(1) {
-            return;
-        }
-        match self.opt("at-end").as_str() {
-            "stop" => self.run(&["stop"]),
-            "quit" => {
-                slint::quit_event_loop().ok();
-            }
-            "sleep" => self.state.borrow_mut().power = Some((Instant::now() + Duration::from_secs(20), "suspend")),
-            "poweroff" => self.state.borrow_mut().power = Some((Instant::now() + Duration::from_secs(20), "poweroff")),
-            _ => {}
-        }
-    }
-
     // Settings
 
-    fn opt(&self, key: &str) -> String {
+    pub fn opt(&self, key: &str) -> String {
         self.state.borrow().store.get(key)
     }
 
@@ -287,6 +234,9 @@ impl App {
             // Leave the decoder on its copy mode while filters need frames in memory.
             if name == "hwdec" { self.apply_filters() } else { self.set(name, &value) }
         } else if key.starts_with("vf.") {
+            if key == "vf.script" && !value.is_empty() && !Path::new(&value).is_file() {
+                self.say(trf("There is no file {}", &[&value]));
+            }
             self.apply_filters();
         } else if key.starts_with("af.") {
             self.apply_eq();
@@ -311,6 +261,36 @@ impl App {
                     }
                 }
                 "chapter-marks" => self.show_marks(),
+                "theme" | "accent" => {
+                    let theme = look::THEMES.iter().find(|t| t.0 == self.opt("theme")).map_or(&look::THEMES[0].1, |t| &t.1);
+                    let accent = look::ACCENTS.iter().find(|a| a.0 == self.opt("accent")).map_or(look::ACCENTS[0].1, |a| a.1);
+                    if let Some(ui) = self.ui.upgrade() {
+                        paint!(theme, accent, ui, self.prefs, self.subtools);
+                    }
+                }
+                "language" => {
+                    lang::load(&value, &self.config.join("lang"));
+                    if let Some(ui) = self.ui.upgrade() {
+                        let turn = ui.global::<Words>().get_turn() + 1;
+                        ui.global::<Words>().set_turn(turn);
+                        self.prefs.global::<Words>().set_turn(turn);
+                        self.subtools.global::<Words>().set_turn(turn);
+                    }
+                    self.show_list();
+                }
+                "on-top" => self.set_on_top(value == "yes"),
+                "compact" => {
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.set_bare(value == "yes");
+                    }
+                }
+                "opacity" => {
+                    if let Some(ui) = self.ui.upgrade() {
+                        ui.window().request_redraw();
+                    }
+                }
+                "visual" => self.show_visual(),
+                "second-output" => self.follow(),
                 _ => {}
             }
         }
@@ -322,6 +302,7 @@ impl App {
             (s.store.video_filters(), s.store.get("mpv.hwdec"))
         };
         let copy = match decoder.as_str() {
+            _ if self.state.borrow().soft => "no".into(),
             _ if chain.is_empty() => decoder.clone(),
             "auto-safe" => "auto-copy-safe".into(),
             "no" => "no".into(),
@@ -345,17 +326,17 @@ impl App {
         let blank = Pref { key: "".into(), name: "".into(), help: "".into(), kind: 0, on: false, text: "".into(), number: 0.0, min: 0.0, max: 1.0, picks: ModelRc::default(), picked: -1 };
         let mut rows: Vec<Pref> = options::OPTIONS
             .iter()
-            .filter(|o| if find.is_empty() { o.page == page } else { format!("{} {} {}", o.page, o.name, o.help).to_lowercase().contains(&find) })
+            .filter(|o| if find.is_empty() { o.page == page } else { format!("{} {} {}", tr(o.page), tr(o.name), tr(o.help)).to_lowercase().contains(&find) })
             .map(|o| {
                 let value = s.store.get(o.key);
-                let mut row = Pref { key: o.key.into(), name: o.name.into(), help: o.help.into(), text: value.as_str().into(), ..blank.clone() };
+                let mut row = Pref { key: o.key.into(), name: tr(o.name).into(), help: tr(o.help).into(), text: value.as_str().into(), ..blank.clone() };
                 match &o.kind {
                     options::Kind::Switch => row.on = value == "yes",
                     options::Kind::Pick(list) => {
                         row.kind = 1;
-                        row.picks = model(list.iter().map(|p| p.0.into()).collect());
+                        row.picks = model(list.iter().map(|p| tr(p.0).into()).collect());
                         row.picked = list.iter().position(|p| p.1 == value).map_or(-1, |i| i as i32);
-                        row.text = list.iter().find(|p| p.1 == value).map_or(value.as_str(), |p| p.0).into();
+                        row.text = list.iter().find(|p| p.1 == value).map_or(value.clone(), |p| tr(p.0)).into();
                     }
                     options::Kind::Range(min, max, _, unit) => {
                         (row.kind, row.min, row.max, row.number) = (2, *min, *max, value.parse().unwrap_or(0.0));
@@ -367,11 +348,11 @@ impl App {
             })
             .collect();
         if page == "Keys" || !find.is_empty() {
-            rows.extend(actions::ACTIONS.iter().filter(|a| find.is_empty() || a.1.to_lowercase().contains(&find)).map(|(id, label, _)| Pref { key: (*id).into(), name: (*label).into(), kind: 4, text: s.keys_of(id).replace(' ', "  or  ").into(), ..blank.clone() }));
+            rows.extend(actions::ACTIONS.iter().filter(|a| find.is_empty() || tr(a.1).to_lowercase().contains(&find)).map(|(id, label, _)| Pref { key: (*id).into(), name: tr(label).into(), kind: 4, text: s.keys_of(id).replace(' ', "  /  ").into(), ..blank.clone() }));
         }
-        let same_pages = self.prefs.get_pages().row_count() == pages.len();
-        if !same_pages {
-            self.prefs.set_pages(model(pages.iter().map(|p| (*p).into()).collect()));
+        let names: Vec<SharedString> = pages.iter().map(|p| tr(p).into()).collect();
+        if !self.prefs.get_pages().iter().eq(names.iter().cloned()) {
+            self.prefs.set_pages(model(names));
         }
         self.prefs.set_page(s.page.min(pages.len() - 1) as i32);
         self.prefs.set_recording(s.recording.as_str().into());
@@ -384,29 +365,11 @@ impl App {
         }
     }
 
-    fn show_list(&self) {
-        let Some(ui) = self.ui.upgrade() else { return };
-        let s = self.state.borrow();
-        let items = s.files.iter().enumerate().filter(|(_, f)| title_of(f).to_lowercase().contains(&s.filter)).map(|(i, f)| {
-            let guess = from_name(f, None);
-            let kind = Path::new(f).extension().map_or("link".into(), |e| e.to_string_lossy().to_uppercase());
-            let mut meta = kind;
-            if let Some((name, _)) = projections().iter().find(|(_, p)| *p == guess.projection && p.is_vr()) {
-                meta += &format!(", VR {name}");
-            }
-            if guess.layout != Layout::Mono {
-                meta += ", 3D";
-            }
-            PlayItem { name: title_of(f).into(), meta: meta.into(), current: s.current == Some(i), index: i as i32 }
-        });
-        ui.set_items(model(items.collect()));
-    }
-
     fn events(&self) {
         for event in self.player.events() {
             match event {
                 Event::FileLoaded => self.loaded(),
-                Event::EndFile(Some(error)) => self.say(format!("Could not play this file: {error}")),
+                Event::EndFile(Some(error)) => self.say(trf("Could not play this file: {}", &[&error])),
                 Event::Changed(name) if name == "eof-reached" && self.player.flag("eof-reached") => self.finished(),
                 Event::Shutdown => {
                     slint::quit_event_loop().ok();
@@ -441,9 +404,15 @@ impl App {
         };
         if let Some(t) = resume {
             self.run(&["seek", &t.to_string(), "absolute"]);
-            self.say(format!("Continuing from {}", clock(t)));
+            self.say(trf("Continuing from {}", &[&clock(t)]));
         }
+        self.learn();
+        self.forget_edit_track();
+        self.show_visual();
         self.vr_changed();
+        if self.on("fit-window") {
+            self.window_size(1.0);
+        }
         self.thumbs.send(thumbs::Ask::Open(path)).ok();
         if let Some(ui) = self.ui.upgrade() {
             ui.set_preview_image(slint::Image::default());
@@ -535,26 +504,25 @@ impl App {
         let (time, total) = (p.number("time-pos").unwrap_or(0.0), p.number("duration").unwrap_or(0.0));
         ui.set_position(time as f32);
         ui.set_duration(total as f32);
-        ui.set_time_text(clock(time).into());
+        ui.set_time_text(if self.on("time-left") && total > 0.0 { format!("-{}", clock(total - time)) } else { clock(time) }.into());
         ui.set_duration_text(clock(total).into());
         let idle = p.flag("idle-active");
         let playing = !idle && !p.flag("pause");
         self.stay_awake(playing);
+        self.check_timers();
+        self.follow();
+        self.tell_desktop(playing, idle, time, total);
         self.power();
         ui.set_facts(if self.state.borrow().show_facts { self.facts() } else { String::new() }.into());
         ui.set_playing(playing);
+        ui.set_volume_max(p.number("volume-max").unwrap_or(150.0) as f32);
         ui.set_volume(p.number("volume").unwrap_or(100.0) as f32);
         ui.set_muted(p.flag("mute"));
         if idle {
             ui.set_has_file(false);
         }
-        ui.set_file_title(p.get("path").map_or(String::new(), |f| title_of(&f)).into());
-        let (w, h) = self.source();
-        let decoder = match p.get("hwdec-current").as_deref() {
-            None | Some("no" | "") => "processor decoding".to_string(),
-            Some(d) => format!("GPU decoding ({d})"),
-        };
-        ui.set_info(if w > 0 { format!("{} {w}x{h}, {decoder}", p.get("video-format").unwrap_or_default().to_uppercase()) } else { String::new() }.into());
+        ui.set_file_title(if idle { String::new() } else { self.playing_title() }.into());
+        self.show_badges();
         ui.set_subtitle(if ui.get_subtitle_mode() > 0 && !self.state.borrow().subtitles_hidden { p.get("sub-text").unwrap_or_default() } else { String::new() }.into());
         let hide: u64 = self.opt("hide-after").parse().unwrap_or(2);
         let mut s = self.state.borrow_mut();
@@ -599,26 +567,66 @@ impl App {
         }
     }
 
-    fn facts(&self) -> String {
+    /// Tell the desktop's media controls what changed.
+    fn tell_desktop(&self, playing: bool, idle: bool, position: f64, seconds: f64) {
+        let Some(desktop) = &self.desktop else { return };
         let p = &self.player;
-        let t = |name: &str| p.get(name).unwrap_or_else(|| "-".into());
-        let n = |name: &str| p.number(name).unwrap_or(0.0);
-        let mut lines = vec![
-            title_of(&t("path")),
-            format!("{} in {}, {}", clock(n("time-pos")), clock(n("duration")), t("file-format")),
-            format!("Video: {} {}x{}, {:.3} fps, {:.1} Mbit/s", t("video-codec"), t("video-params/w"), t("video-params/h"), n("container-fps"), n("video-bitrate") / 1e6),
-            format!("Colors: {}, {}, {}", t("video-params/pixelformat"), t("video-params/colormatrix"), t("video-params/gamma")),
-            format!("Decoder: {}, dropped frames: {}", t("hwdec-current"), n("frame-drop-count") + n("decoder-frame-drop-count")),
-            format!("Sound: {}, {} Hz, {}, {:.0} kbit/s", t("audio-codec"), t("audio-params/samplerate"), t("audio-params/channels"), n("audio-bitrate") / 1e3),
-        ];
-        let vr = self.state.borrow().vr;
-        if vr.is_active() {
-            let name = projections().iter().find(|p| p.1 == vr.projection).map_or("", |p| p.0);
-            let out = outputs().into_iter().find(|o| o.1 == vr.output).map_or(String::new(), |o| o.0);
-            lines.push(format!("VR: {name}, 3D source: {:?}, output: {out}", vr.layout));
-            lines.push(format!("Looking {:.0}° across, {:.0}° up, {:.0}° view angle", vr.camera.yaw, vr.camera.pitch, vr.camera.fov));
+        let new = mpris::Now {
+            status: if playing { "Playing" } else if idle { "Stopped" } else { "Paused" },
+            path: p.get("path").unwrap_or_default(),
+            title: p.get("metadata/by-key/title").unwrap_or_else(|| self.playing_title()),
+            artist: p.get("metadata/by-key/artist").unwrap_or_default(),
+            seconds,
+            position,
+            volume: p.number("volume").unwrap_or(100.0) / 100.0,
+            speed: p.number("speed").unwrap_or(1.0),
+            repeat: self.opt("repeat"),
+            shuffle: self.on("shuffle"),
+            full: self.ui.upgrade().is_some_and(|ui| ui.get_full()),
+        };
+        let mut told = self.told.borrow_mut();
+        if *told != new {
+            *told = new.clone();
+            desktop.send(new).ok();
         }
-        lines.join("\n")
+    }
+
+    pub fn is_playing(&self) -> bool {
+        !self.player.flag("idle-active") && !self.player.flag("pause")
+    }
+
+    /// Look around by degrees and zoom, from a gamepad.
+    pub fn steer(&self, yaw: f32, pitch: f32, zoom: f32) {
+        if self.state.borrow().vr.projection.is_vr() {
+            self.change_vr(None, |v| {
+                v.camera.turn(yaw, pitch);
+                v.camera.zoom(zoom);
+            });
+        }
+    }
+
+    pub fn drag_over(&self, on: bool) {
+        if let Some(ui) = self.ui.upgrade() {
+            ui.set_drag_over(on);
+        }
+    }
+
+    pub fn use_profile(&self, file: &Path) {
+        let read = std::fs::read_to_string(file).map_err(|e| e.to_string()).and_then(|t| self.state.borrow_mut().store.import(&t).map_err(|e| e.to_string()));
+        match read {
+            Err(e) => self.say(trf("That did not work: {}", &[&e])),
+            Ok(picture) => {
+                options::OPTIONS.iter().for_each(|o| self.apply(o.key));
+                for (key, value) in picture {
+                    if let Some(name) = PICTURE.iter().find(|n| key.strip_prefix("now.") == Some(n)) {
+                        self.set(name, &value);
+                    }
+                }
+                self.show_prefs();
+                self.show_panels();
+                self.say(trf("Using {}", &[&title_of(&file.to_string_lossy())]));
+            }
+        }
     }
 
     fn draw(&self) {
@@ -652,18 +660,20 @@ impl App {
         let entries = menu::MAIN.iter().map(|(id, name, gap)| {
             let section = actions::ACTIONS.iter().all(|a| a.0 != *id);
             let note = if section { "›".to_string() } else { s.keys_of(id).split(' ').next().unwrap_or("").to_string() };
-            MenuEntry { id: (*id).into(), name: (*name).into(), note: note.into(), section, gap: *gap }
+            MenuEntry { id: (*id).into(), name: tr(name).into(), note: note.into(), section, gap: *gap }
         });
         ui.set_menu(model(entries.collect()));
         drop(s);
         ui.set_section(section.as_str().into());
+        let label = menu::MAIN.iter().find(|m| m.0 == section).map_or(section.as_str(), |m| m.1);
+        ui.set_section_name(tr(label).into());
         let choices = if ui.get_show_menu() { self.choices(&section) } else { Vec::new() };
-        ui.set_choices(model(choices.into_iter().map(|c| Choice { name: c.name.into(), note: c.note.into(), on: c.on }).collect()));
+        ui.set_choices(model(choices.into_iter().map(|c| Choice { name: tr(&c.name).into(), note: tr(&c.note).into(), on: c.on }).collect()));
         let tab = self.state.borrow().tab;
-        ui.set_tabs(model(TABS.iter().map(|t| (*t).into()).collect()));
+        ui.set_tabs(model(TABS.iter().map(|t| tr(t).into()).collect()));
         ui.set_tab(tab as i32);
         ui.set_bands(tab == 1);
-        let knobs: Vec<Knob> = self.knobs(tab).into_iter().map(|(name, min, max, value, unit)| Knob { name: name.into(), text: format!("{}{unit}", (value * 100.0).round() / 100.0).into(), min, max, value }).collect();
+        let knobs: Vec<Knob> = self.knobs(tab).into_iter().map(|(name, min, max, value, unit)| Knob { name: tr(name).into(), text: format!("{}{unit}", (value * 100.0).round() / 100.0).into(), min, max, value }).collect();
         // Update in place so a drag is not interrupted.
         let old = ui.get_knobs();
         if old.row_count() == knobs.len() {
@@ -682,7 +692,7 @@ impl App {
             .filter(|i| get(*i, "type").as_deref() == Some(kind))
             .map(|i| {
                 let id = get(i, "id").unwrap_or_default();
-                let name = get(i, "title").or_else(|| get(i, "lang")).unwrap_or_else(|| format!("Track {id}"));
+                let name = get(i, "title").or_else(|| get(i, "lang")).unwrap_or_else(|| trf("Track {}", &[&id]));
                 (name, get(i, "codec").unwrap_or_default(), get(i, "selected").as_deref() == Some("yes"), id)
             })
             .collect()
@@ -721,7 +731,7 @@ impl App {
     fn turn_knob(&self, i: usize, v: f32) {
         let tab = self.state.borrow().tab;
         match tab {
-            0 => self.set(["brightness", "contrast", "saturation", "hue", "gamma"][i], &(v.round() as i32).to_string()),
+            0 => self.set(PICTURE[i], &(v.round() as i32).to_string()),
             1 => {
                 self.state.borrow_mut().eq[i] = v.round();
                 self.state.borrow_mut().store.set("eq-preset", "own");
@@ -762,7 +772,7 @@ impl App {
     fn reset_tab(&self) {
         let tab = self.state.borrow().tab;
         match tab {
-            0 => ["brightness", "contrast", "saturation", "hue", "gamma"].iter().for_each(|k| self.set(k, "0")),
+            0 => PICTURE.iter().for_each(|k| self.set(k, "0")),
             1 => {
                 self.state.borrow_mut().eq = [0.0; 10];
                 self.apply_eq();
@@ -785,7 +795,7 @@ impl App {
 
     fn pick_files(&self, title: &'static str, folder: bool, then: fn(&Rc<App>, Vec<String>)) {
         std::thread::spawn(move || {
-            let dialog = rfd::FileDialog::new().set_title(title);
+            let dialog = rfd::FileDialog::new().set_title(tr(title));
             let picked = if folder { dialog.pick_folder().map(|f| vec![f]) } else { dialog.pick_files() };
             let files: Vec<String> = picked.unwrap_or_default().iter().map(|p| p.to_string_lossy().into_owned()).collect();
             if !files.is_empty() {
@@ -794,7 +804,16 @@ impl App {
         });
     }
 
-    fn action(self: &Rc<Self>, id: &str) {
+    fn save_file(&self, title: &'static str, name: String, then: impl FnOnce(&Rc<App>, PathBuf) + Send + 'static) {
+        let title = tr(title);
+        std::thread::spawn(move || {
+            if let Some(file) = rfd::FileDialog::new().set_title(title).set_file_name(name).save_file() {
+                later(move |app| then(app, file));
+            }
+        });
+    }
+
+    pub fn action(self: &Rc<Self>, id: &str) {
         let Some(ui) = self.ui.upgrade() else { return };
         if menu::MAIN.iter().any(|m| m.0 == id) && actions::ACTIONS.iter().all(|a| a.0 != id) {
             self.state.borrow_mut().section = id.into();
@@ -811,7 +830,7 @@ impl App {
     fn nudge(&self, property: &str, by: f64, label: &str, unit: &str) {
         self.run(&["add", property, &by.to_string()]);
         let value = (self.player.number(property).unwrap_or(0.0) * 100.0).round() / 100.0;
-        self.say(format!("{label} {value}{unit}"));
+        self.say(format!("{} {value}{unit}", tr(label)));
         self.keep(property);
         self.show_panels();
     }
@@ -836,18 +855,8 @@ impl App {
         self.run(&["cycle", property]);
         let kind = if property == "aid" { "audio" } else { "sub" };
         let name = self.tracks(kind).into_iter().find(|t| t.2).map_or("off".into(), |t| t.0);
-        self.say(format!("{label}: {name}"));
+        self.say(format!("{}: {}", tr(label), tr(&name)));
         self.show_panels();
-    }
-
-    fn window_size(&self, factor: f32) {
-        let (Some(ui), (w, h)) = (self.ui.upgrade(), self.source()) else { return };
-        if w == 0 || ui.get_full() {
-            return;
-        }
-        let scale = ui.window().scale_factor();
-        let side = if ui.get_show_list() { 312.0 } else { 0.0 };
-        ui.window().set_size(slint::LogicalSize::new(w as f32 / scale * factor + side, h as f32 / scale * factor + 126.0));
     }
 
     fn capture_folder(&self) -> PathBuf {
@@ -869,8 +878,11 @@ impl App {
         match id {
             "play" => {
                 if self.player.flag("idle-active") {
-                    let current = self.state.borrow().current.unwrap_or(0);
-                    self.play(current);
+                    let at = self.state.borrow().lists.playing;
+                    match at {
+                        Some((l, i)) => self.play_at(l, i),
+                        None => self.play(0),
+                    }
                 } else {
                     self.run(&["cycle", "pause"]);
                 }
@@ -894,8 +906,8 @@ impl App {
             "frame-back" => self.run(&["frame-back-step"]),
             "frame-step" => self.run(&["frame-step"]),
             "start" => self.run(&["seek", "0", "absolute"]),
-            "jump" => self.ask("Go to a time, such as 1:02:30"),
-            "open-link" => self.ask("Paste a link to play"),
+            "jump" => self.ask(Ask::Time),
+            "open-link" => self.ask(Ask::Link),
             "slower" => self.nudge("speed", -0.1, "Speed", "×"),
             "faster" => self.nudge("speed", 0.1, "Speed", "×"),
             "normal-speed" => {
@@ -906,9 +918,9 @@ impl App {
                 self.run(&["ab-loop"]);
                 let point = |n| self.player.number(n).map(clock);
                 self.say(match (point("ab-loop-a"), point("ab-loop-b")) {
-                    (Some(a), Some(b)) => format!("Repeating {a} to {b}"),
-                    (Some(a), None) => format!("Repeat starts at {a}. Press again to set the end"),
-                    _ => "Repeat off".into(),
+                    (Some(a), Some(b)) => trf("Repeating {} to {}", &[&a, &b]),
+                    (Some(a), None) => trf("Repeat starts at {}. Press again to set the end", &[&a]),
+                    _ => tr("Repeat off"),
                 });
             }
             "repeat-mode" => {
@@ -918,7 +930,7 @@ impl App {
                     _ => ("off", "off"),
                 };
                 self.set_opt("repeat", next);
-                self.say(format!("Repeat: {name}"));
+                self.say(format!("{}: {}", tr("Repeat"), tr(name)));
             }
             "shuffle" => {
                 let on = self.toggle("shuffle");
@@ -935,7 +947,7 @@ impl App {
                         s.history.save();
                     }
                     self.show_marks();
-                    self.say(format!("Bookmark at {}", clock(t)));
+                    self.say(trf("Bookmark at {}", &[&clock(t)]));
                 }
             }
             "next-bookmark" => {
@@ -975,7 +987,7 @@ impl App {
                 let text = self.player.get("sub-text").unwrap_or_default();
                 let file = self.capture_folder().join("subtitles.txt");
                 let saved = std::fs::OpenOptions::new().create(true).append(true).open(&file).and_then(|mut f| std::io::Write::write_all(&mut f, format!("{text}\n").as_bytes()));
-                self.say(if text.is_empty() { "No subtitle on screen".into() } else if saved.is_ok() { format!("Added to {}", file.display()) } else { "Could not write the file".into() });
+                self.say(if text.is_empty() { "No subtitle on screen".into() } else if saved.is_ok() { trf("Added to {}", &[&file.display().to_string()]) } else { "Could not write the file".into() });
             }
             "brightness-down" => self.nudge("brightness", -1.0, "Brightness", ""),
             "brightness-up" => self.nudge("brightness", 1.0, "Brightness", ""),
@@ -986,14 +998,14 @@ impl App {
             "hue-down" => self.nudge("hue", -1.0, "Hue", ""),
             "hue-up" => self.nudge("hue", 1.0, "Hue", ""),
             "reset-colors" => {
-                ["brightness", "contrast", "saturation", "hue", "gamma"].iter().for_each(|k| self.set(k, "0"));
+                PICTURE.iter().for_each(|k| self.set(k, "0"));
                 self.say("Colors reset");
                 self.show_panels();
             }
             "rotate" => {
                 let next = (self.opt("mpv.video-rotate").parse::<i32>().unwrap_or(0) + 90) % 360;
                 self.set_opt("mpv.video-rotate", &next.to_string());
-                self.say(format!("Rotated {next}°"));
+                self.say(trf("Rotated {}°", &[&next.to_string()]));
             }
             "mirror" => {
                 self.toggle("vf.hflip");
@@ -1006,7 +1018,7 @@ impl App {
                 let at = menu::SHAPES.iter().position(|s| (s.2 - now).abs() < 0.01).unwrap_or(0);
                 let next = menu::SHAPES[(at + 1) % menu::SHAPES.len()];
                 self.set("video-aspect-override", next.1);
-                self.say(format!("Shape: {}", next.0));
+                self.say(format!("{}: {}", tr("Shape"), tr(next.0)));
             }
             "zoom-in" => self.nudge("video-zoom", 0.05, "Zoom", ""),
             "zoom-out" => self.nudge("video-zoom", -0.05, "Zoom", ""),
@@ -1022,7 +1034,7 @@ impl App {
                 let all = projections();
                 let at = all.iter().position(|p| p.1 == vr.projection).unwrap_or(0);
                 let (name, next) = all[(at + 1) % all.len()];
-                self.change_vr(Some(format!("VR picture: {name}")), |v| v.projection = next);
+                self.change_vr(Some(format!("{}: {}", tr("VR picture"), tr(name))), |v| v.projection = next);
             }
             "vr-view" => {
                 let (name, next) = match vr.lens {
@@ -1030,7 +1042,7 @@ impl App {
                     Lens::LittlePlanet => ("four cameras", Lens::FourCameras),
                     Lens::FourCameras => ("normal", Lens::Normal),
                 };
-                self.change_vr(Some(format!("VR view: {name}")), |v| v.lens = next);
+                self.change_vr(Some(format!("{}: {}", tr("VR view"), tr(name))), |v| v.lens = next);
             }
             "stereo" => {
                 let (name, next) = match vr.layout {
@@ -1038,13 +1050,13 @@ impl App {
                     Layout::SideBySide => ("top and bottom", Layout::TopBottom),
                     Layout::TopBottom => ("off", Layout::Mono),
                 };
-                self.change_vr(Some(format!("3D source: {name}")), |v| v.layout = next);
+                self.change_vr(Some(format!("{}: {}", tr("3D source"), tr(name))), |v| v.layout = next);
             }
             "stereo-output" => {
                 let all = outputs();
                 let at = all.iter().position(|o| o.1 == vr.output).unwrap_or(0);
                 let (name, next) = all[(at + 1) % all.len()].clone();
-                self.change_vr(Some(format!("3D output: {name}")), |v| v.output = next);
+                self.change_vr(Some(format!("{}: {}", tr("3D output"), tr(&name))), |v| v.output = next);
             }
             "swap-eyes" => self.change_vr(Some("Eyes swapped".into()), |v| v.swap_eyes = !v.swap_eyes),
             "look-left" => self.change_vr(None, |v| v.camera.turn(-5.0, 0.0)),
@@ -1074,7 +1086,7 @@ impl App {
                 self.say("Making a contact sheet…");
                 std::thread::spawn(move || {
                     let result = thumbs::contact_sheet(&file, &out, 4, 5);
-                    later(move |app| app.say(result.map_or_else(|e| format!("No contact sheet: {e}"), |()| format!("Saved {}", out.display()))));
+                    later(move |app| app.say(result.map_or_else(|e| trf("That did not work: {}", &[&e]), |()| trf("Saved {}", &[&out.display().to_string()]))));
                 });
             }
             "record" => {
@@ -1088,9 +1100,49 @@ impl App {
                     self.say("Recording. Press again to stop");
                 }
             }
-            "open" => self.pick_files("Open files", false, |app, f| app.add(f, true)),
-            "open-folder" => self.pick_files("Open a folder", true, |app, f| app.add(f, true)),
-            "add" => self.pick_files("Add to the playlist", false, |app, f| app.add(f, false)),
+            "open" => self.pick_files("Open files", false, |app, f| app.open(f)),
+            "open-folder" => self.pick_files("Open a folder", true, |app, f| app.open(f)),
+            "add" => self.pick_files("Add to the playlist", false, |app, f| app.add(f)),
+            "network" => self.ask(Ask::Folder),
+            "remove" => {
+                let at = self.state.borrow().lists.playing.filter(|p| p.0 == self.state.borrow().lists.shown);
+                if let Some((_, i)) = at {
+                    {
+                        let mut s = self.state.borrow_mut();
+                        s.lists.remove(i);
+                        s.lists.save();
+                    }
+                    self.show_list();
+                    self.say("Removed from the playlist");
+                }
+            }
+            "disc-menu" => self.run(&["discnav", "menu"]),
+            "copy-frame" => self.copy_frame(),
+            "copy-text" => self.copy_text(),
+            "save-timing" => self.save_timing(),
+            "subtitle-tools" => self.open_subtools(),
+            "clip" => self.save_clip("mkv"),
+            "clip-mp4" => self.save_clip("mp4"),
+            "clip-gif" => self.save_clip("gif"),
+            "save-sound" => self.save_sound(false),
+            "save-mp3" => self.save_sound(true),
+            "time-left" => {
+                self.toggle("time-left");
+                self.refresh();
+            }
+            "on-top" => {
+                let on = self.toggle("on-top");
+                self.say(if on { "Always on top" } else { "No longer on top" });
+            }
+            "compact" => {
+                self.toggle("compact");
+            }
+            "decoder" => {
+                let soft = !self.state.borrow().soft && self.player.get("hwdec-current").is_some_and(|d| d != "no" && !d.is_empty());
+                self.state.borrow_mut().soft = soft;
+                self.apply_filters();
+                self.say(if soft { "Decoding on the processor" } else { "Decoding on the graphics card when it can" });
+            }
             "open-subtitle" => self.pick_files("Load subtitles", false, |app, files| files.iter().for_each(|f| app.run(&["sub-add", f]))),
             "open-sound" => self.pick_files("Load a sound file", false, |app, files| files.iter().for_each(|f| app.run(&["audio-add", f]))),
             "favorite" => {
@@ -1150,28 +1202,48 @@ impl App {
         }
     }
 
-    fn ask(&self, question: &'static str) {
-        self.state.borrow_mut().prompt = question;
-        if let Some(ui) = self.ui.upgrade() {
-            ui.set_prompt(question.into());
-        }
+    fn ask(&self, what: Ask) {
+        let Some(ui) = self.ui.upgrade() else { return };
+        let (question, start) = match &what {
+            Ask::Time => (tr("Go to a time, such as 1:02:30"), String::new()),
+            Ask::Link => (tr("Paste a link to play"), String::new()),
+            Ask::Folder => (tr("Network folder, such as ftp://host/films/"), String::new()),
+            Ask::NewList => (tr("Name for the new list"), String::new()),
+            Ask::RenameList => (tr("New name for this list"), ui.get_list_names().row_data(ui.get_list_shown() as usize).unwrap_or_default().into()),
+            Ask::Profile => (tr("Name for these settings"), String::new()),
+            Ask::Record(_, title) => (trf("When to record {}? Such as 21:30 for 60 (minutes)", &[title]), String::new()),
+        };
+        self.state.borrow_mut().prompt = what;
+        ui.set_prompt_text(start.into());
+        ui.set_prompt(question.into());
     }
 
     fn answered(&self, text: &str) {
         if let Some(ui) = self.ui.upgrade() {
             ui.set_prompt("".into());
         }
-        let (text, question) = (text.trim(), self.state.borrow().prompt);
+        let (text, what) = (text.trim(), self.state.borrow().prompt.clone());
         if text.is_empty() {
             return;
         }
-        if question.starts_with("Paste") {
-            self.add(vec![text.into()], true);
-        } else {
-            match text.split(':').try_fold(0.0, |total, part| part.parse::<f64>().map(|n| total * 60.0 + n)) {
-                Ok(t) => self.run(&["seek", &t.to_string(), "absolute+exact"]),
-                Err(_) => self.say("That is not a time"),
+        match what {
+            Ask::Link if text.contains("://") || Path::new(text).exists() => self.open(vec![text.into()]),
+            Ask::Link => self.open(vec![format!("https://{text}")]),
+            Ask::Folder => self.browse(format!("{}/", text.trim_end_matches('/')), None),
+            Ask::NewList => self.new_list(text),
+            Ask::RenameList => self.rename_list(text),
+            Ask::Profile => {
+                let file = self.config.join("profiles").join(format!("{}.toml", text.replace('/', "_")));
+                // The picture controls are not settings, but a profile keeps them too.
+                let picture: String = PICTURE.iter().map(|k| format!("\"now.{k}\" = \"{}\"\n", self.player.number(k).unwrap_or(0.0))).collect();
+                history::write(&file, &(self.state.borrow().store.export() + &picture));
+                self.say(trf("Saved {}", &[text]));
             }
+            Ask::Record(path, title) => self.plan(path, title, text),
+            Ask::Time => match subs::seconds(text) {
+                Some(t) => self.run(&["seek", &t.to_string(), "absolute+exact"]),
+                None => self.say("That is not a time"),
+            },
         }
     }
 
@@ -1179,6 +1251,11 @@ impl App {
         let (Some(ui), Some(name)) = (self.ui.upgrade(), actions::key_name(text, ctrl, shift, alt)) else { return false };
         if self.state.borrow_mut().power.take().is_some() {
             self.say("Cancelled");
+            return true;
+        }
+        // In a disc menu the arrows move between its buttons.
+        if self.player.flag("disc-menu-active") && let Some(way) = [("Up", "up"), ("Down", "down"), ("Left", "left"), ("Right", "right"), ("Enter", "select"), ("Backspace", "prev")].iter().find(|w| w.0 == name) {
+            self.run(&["discnav", way.1]);
             return true;
         }
         if name == "Escape" {
@@ -1247,11 +1324,25 @@ impl App {
                 self.state.borrow_mut().page = words[1].parse().unwrap_or(0);
                 self.action("preferences");
             }
-            "prefs-shot" => {
-                let shot = self.prefs.window().take_snapshot().expect("preferences picture");
+            "print" => println!("{} = {}", words[1], self.player.get(words[1]).unwrap_or_default()),
+            "badges" => println!("badges = {}", ui.get_badges().iter().map(|b| b.text.to_string()).collect::<Vec<_>>().join(" | ")),
+            "list" => println!("list = {}", ui.get_items().iter().map(|i| format!("{}{} [{}]", if i.current { "*" } else { "" }, i.name, i.meta)).collect::<Vec<_>>().join(" | ")),
+            "choices" => println!("choices = {}", self.choices(&words[1..].join(" ")).iter().map(|c| c.name.clone()).collect::<Vec<_>>().join(" | ")),
+            "item" => self.state.borrow_mut().item = words[1].parse().ok(),
+            "open-file" => self.open(vec![words[1..].join(" ")]),
+            "add-file" => self.add(vec![words[1..].join(" ")]),
+            "answer" => self.answered(&words[1..].join(" ")),
+            "notice" => println!("notice = {}", ui.get_notice()),
+            "sub" => self.subtool(words[1]),
+            "sub-lines" => println!("{}", self.lines_text()),
+            "sub-pick" => self.pick_line(words[1].parse().unwrap_or(0)),
+            "sub-page" => self.subtools.set_page(words[1].parse().unwrap_or(0)),
+            "sub-status" => println!("status = {}", self.subtools.get_status()),
+            "sub-shot" | "prefs-shot" => {
+                let shot = if words[0] == "sub-shot" { self.subtools.window().take_snapshot() } else { self.prefs.window().take_snapshot() }.expect("window picture");
                 image::RgbaImage::from_raw(shot.width(), shot.height(), shot.as_bytes().to_vec()).expect("size").save(words[1]).expect("save");
             }
-            "print" => println!("{} = {}", words[1], self.player.get(words[1]).unwrap_or_default()),
+            "second" => println!("second output is {:?} s behind", self.second_gap().map(|g| (g * 1000.0).round() / 1000.0)),
             "opt" => self.set_opt(words[1], words[2]),
             _ => match step.split_once('=') {
                 Some((section, i)) => {
@@ -1273,6 +1364,7 @@ impl State {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut files = Vec::new();
     let (mut shot_path, mut script, mut mpv_options) = (None, Vec::new(), Vec::new());
+    let mut alone = false;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -1281,21 +1373,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 return Ok(());
             }
             "--help" => {
-                println!("Usage: topplayer [files, folders or links]\n\n  --mpv NAME=VALUE  change an mpv setting\n\nTesting:\n  --shot FILE.ppm   save the window after two seconds and quit\n  --do ACTION       run a menu action first, or SECTION=NUMBER to pick a choice");
+                println!("Usage: topplayer [files, folders or links]\n\n  --mpv NAME=VALUE  change an mpv setting\n  --new-window      do not use a window that is already open\n\nTesting:\n  --shot FILE.ppm   save the window after two seconds and quit\n  --do ACTION       run a menu action first, or SECTION=NUMBER to pick a choice");
                 return Ok(());
             }
             "--shot" => shot_path = args.next().map(PathBuf::from),
             "--do" => script.extend(args.next()),
             "--mpv" => mpv_options.extend(args.next()),
+            "--new-window" => alone = true,
             _ => files.push(arg),
         }
     }
 
-    // OpenGL ES corrupts GPU-decoded frames on NVIDIA (seen with 620.85), so it is only a fallback
-    // for devices without desktop OpenGL.
-    let backend = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into());
-    if std::env::var_os("TOPPLAYER_GLES").is_some() { backend.require_opengl_es() } else { backend.require_opengl() }.select()?;
-    let ui = Main::new()?;
     // Tests keep their settings apart from the real ones.
     let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
     let place = |var: &str, fallback: &str| std::env::var_os(var).map_or_else(|| PathBuf::from(&home).join(fallback), PathBuf::from).join("topplayer");
@@ -1309,6 +1397,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let store = options::Store::load(config.join("settings.toml"));
     let history = history::History::load(data.join("history.toml"));
+    // Tests stand on their own unless they bring a settings folder and a private bus.
+    let real = shot_path.is_none() || std::env::var_os("TOPPLAYER_HOME").is_some();
+    if !files.is_empty() && !alone && shot_path.is_none() && store.get("one-window") == "yes" {
+        let full: Vec<String> = files.iter().map(|f| if f.contains("://") { f.clone() } else { std::path::absolute(f).map_or(f.clone(), |p| p.to_string_lossy().into_owned()) }).collect();
+        if mpris::hand_over(&full) {
+            return Ok(());
+        }
+    }
+
+    // OpenGL ES corrupts GPU-decoded frames on NVIDIA (seen with 620.85), so it is only a fallback
+    // for devices without desktop OpenGL.
+    let backend = slint::BackendSelector::new().backend_name("winit".into()).renderer_name("femtovg".into());
+    if std::env::var_os("TOPPLAYER_GLES").is_some() { backend.require_opengl_es() } else { backend.require_opengl() }.select()?;
+    let ui = Main::new()?;
+    slint::set_xdg_app_id("topplayer")?;
     let player = Player::new(&[
         ("vo", "libmpv"),
         ("hwdec", "auto-safe"),
@@ -1338,18 +1441,32 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let app = Rc::new(App {
         ui: ui.as_weak(),
         prefs: Preferences::new()?,
+        subtools: Subtitles::new()?,
+        editor: Default::default(),
+        second: RefCell::new(None),
+        desktop: (real && store.get("media-keys") == "yes").then(mpris::start),
+        told: Default::default(),
         player: player.clone(),
         state: RefCell::new(State {
-            store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), show_facts: false, prompt: "", awake: None, folder_done: false,
-            files: Vec::new(), current: None, filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None,
+            lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, waiting: files,
+            store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), show_facts: false, prompt: Ask::Time, awake: None,
+            filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None,
             burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), preview: None,
         }),
+        config,
+        data,
         screen: RefCell::new(None),
         thumbs: thumbs::start(|t, picture| later(move |app| app.show_preview(t, &picture))),
         shot: Cell::new(None),
         shot_path,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
+    ui.global::<Words>().on_translate(|t| tr(&t).into());
+    app.prefs.global::<Words>().on_translate(|t| tr(&t).into());
+    app.subtools.global::<Words>().on_translate(|t| tr(&t).into());
+    if real {
+        pad::start();
+    }
     options::OPTIONS.iter().filter(|o| !o.key.starts_with("vf.") && !o.key.starts_with("af.")).for_each(|o| app.apply(o.key));
     app.apply_eq();
     if app.shot_path.is_some() {
@@ -1382,6 +1499,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         a.set("volume", &v.round().to_string())
     });
     on!(on_play_item, |a, i| a.play(i as usize));
+    on!(on_pick_list, |a, i| a.pick_list(i as usize));
+    on!(on_item_menu, |a, i, y| {
+        {
+            let mut s = a.state.borrow_mut();
+            (s.item, s.section) = (usize::try_from(i).ok(), "Playlist".into());
+        }
+        if let Some(ui) = a.ui.upgrade() {
+            ui.set_menu_x((ui.get_video_w() - if ui.get_full() || ui.get_bare() { 860.0 } else { 548.0 }).max(0.0));
+            ui.set_menu_y((y - ui.get_video_y()).max(0.0));
+            ui.set_show_menu(true);
+            a.show_panels();
+        }
+    });
     on!(on_find, |a, text| {
         a.state.borrow_mut().filter = text.to_lowercase();
         a.show_list()
@@ -1402,7 +1532,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             if !s.vr.projection.is_vr() {
                 return;
             }
-let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
+            let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
             s.vr.camera.drag((x - px) * sign, (y - py) * sign, width);
         }
         a.vr_changed()
@@ -1410,7 +1540,9 @@ let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
     on!(on_video_clicked, |a| {
         // A drag that looked around is not a click.
         let far = a.state.borrow_mut().drag.take().map_or(0.0, |d| d.2);
-        if far < 6.0 {
+        if a.player.flag("disc-menu-active") {
+            a.run(&["discnav", "select"])
+        } else if far < 6.0 {
             a.action(&a.opt("click"))
         }
     });
@@ -1474,6 +1606,19 @@ let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
             a.prefs.hide().ok();
         });
     }
+    {
+        let w = &app.subtools;
+        macro_rules! tool {
+            ($set:ident, |$a:ident, $arg:ident| $body:expr) => {{
+                let $a = app.clone();
+                w.$set(move |$arg| $body);
+            }};
+        }
+        tool!(on_act, |a, id| a.subtool(&id));
+        tool!(on_pick, |a, i| a.pick_line(i as usize));
+        tool!(on_use, |a, i| a.use_found(i as usize));
+        tool!(on_search, |a, text| a.search_lines(&text));
+    }
     on!(on_wheel, |a, delta, ctrl| {
         let vr = a.state.borrow().vr.projection.is_vr();
         if vr != ctrl {
@@ -1501,10 +1646,11 @@ let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
                 Ok(screen) => {
                     *a.screen.borrow_mut() = Some(screen);
                     later(|app| {
-                        let files = std::mem::take(&mut app.state.borrow_mut().files);
+                        let files = std::mem::take(&mut app.state.borrow_mut().waiting);
                         if !files.is_empty() {
-                            app.add(files, true);
+                            app.open(files);
                         }
+                        app.watch_drops();
                     });
                 }
                 Err(e) => eprintln!("Could not start video output: {e}"),
@@ -1514,6 +1660,10 @@ let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
         slint::RenderingState::AfterRendering => {
             if let Some(screen) = a.screen.borrow().as_ref() {
                 screen.swapped();
+                let opacity: f32 = a.opt("opacity").parse().unwrap_or(100.0);
+                if opacity < 100.0 {
+                    screen.fade(opacity / 100.0);
+                }
                 if a.shot.get().is_some_and(|t| t < Instant::now()) && let (Some(ui), Some(path)) = (a.ui.upgrade(), &a.shot_path) {
                     a.shot.set(None);
                     let size = ui.window().size();
@@ -1530,7 +1680,7 @@ let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
         _ => {}
     })?;
 
-    app.state.borrow_mut().files = files;
+    app.show_list();
     app.show_panels();
     let timer = slint::Timer::default();
     let a = app.clone();
@@ -1540,7 +1690,12 @@ let sign = if s.store.get("vr-invert") == "yes" { -1.0 } else { 1.0 };
         if a.shot_path.is_some() {
             // One scripted step per tick, so the window settles in between like with a real person.
             if started.elapsed() > Duration::from_millis(1200) && !script.is_empty() {
-                a.scripted(&script.remove(0));
+                let step = script.remove(0);
+                // `wait 10` holds for ten ticks.
+                if let Some(n) = step.strip_prefix("wait ").and_then(|n| n.parse::<u32>().ok()).filter(|n| *n > 1) {
+                    script.insert(0, format!("wait {}", n - 1));
+                }
+                a.scripted(&step);
                 if script.is_empty() {
                     a.shot.set(Some(Instant::now() + Duration::from_millis(900)));
                 }
