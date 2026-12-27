@@ -30,9 +30,10 @@ fn tags(probe: &Value) -> Tags {
     out
 }
 
-fn probe(file: &str) -> Option<Value> {
+pub fn probe(file: &str) -> Option<Value> {
     let out = std::process::Command::new("ffprobe")
-        .args(["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,profile,width,height:stream_side_data", "-of", "json"])
+        .args(["-v", "error", "-select_streams", "v:0", "-show_data", "-of", "json", "-show_entries"])
+        .arg("format=duration:stream_side_data:stream=codec_name,width,height,pix_fmt,avg_frame_rate,start_time,duration,color_transfer,view_ids_available,view_pos_available,extradata")
         .arg(file)
         .stdin(std::process::Stdio::null())
         .output()
@@ -48,13 +49,17 @@ impl App {
         }
         std::thread::spawn(move || {
             let Some(found) = probe(&path) else { return };
+            let film = crate::eyes::find(&path, &found);
             later(move |a| {
                 if a.player.get("path").as_deref() != Some(&path) {
                     return;
                 }
                 let tags = tags(&found);
                 let guess = a.state.borrow().guess;
-                let better = guess.with(&tags);
+                let better = if a.on("vr-detect") { guess.with(&tags) } else { guess };
+                if let Some(film) = film.filter(|_| a.on("both-eyes")) {
+                    return a.play_both(film, better);
+                }
                 let now = a.state.borrow().vr;
                 if better != guess && (now.projection, now.layout, now.swap_eyes) == (guess.projection, guess.layout, guess.swap_eyes) {
                     a.state.borrow_mut().guess = better;
@@ -62,6 +67,40 @@ impl App {
                 }
             });
         });
+    }
+
+    /// Go on from here with both eyes. Sound, subtitles and chapters still come from the file itself.
+    fn play_both(&self, film: crate::eyes::Film, format: topplayer_vr::Detected) {
+        let now = |name: &str| self.player.get(name).unwrap_or_default();
+        // Lengths in front keep commas in file names from ending an option.
+        let quote = |t: &str| format!("%{}%{t}", t.len());
+        let file = quote(&film.file);
+        let mut options = format!("start={},audio-file={file},sub-file={file},chapters-file={file}", self.player.number("time-pos").unwrap_or(0.0));
+        for track in ["aid", "sid"] {
+            // Our stream has no tracks of its own, so the numbers stay the same.
+            let id = now(track);
+            options += &format!(",{track}={}", if id.is_empty() { "auto" } else { &id });
+        }
+        let address = film.address();
+        {
+            let mut s = self.state.borrow_mut();
+            s.eyes = Some(film);
+            s.both_as = format;
+        }
+        self.run(&["loadfile", &address, "replace", "-1", &options]);
+    }
+
+    /// Serve the stream for [`App::play_both`].
+    pub fn serve_eyes(&self) {
+        // The player asks from its own thread, so the film is read again there.
+        let open = |address: &str| {
+            let file = address.strip_prefix(crate::eyes::SCHEME)?.strip_prefix("://")?;
+            let film = crate::eyes::find(file, &probe(file)?)?;
+            Some(Box::new(crate::eyes::Eyes::new(film)) as Box<dyn topplayer_core::Source>)
+        };
+        if let Err(e) = self.player.serve(crate::eyes::SCHEME, open) {
+            eprintln!("two eye stream: {e}");
+        }
     }
 
     /// Subtitles with their own look or made of pictures, which only mpv can draw.

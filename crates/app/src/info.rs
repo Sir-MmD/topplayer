@@ -41,13 +41,14 @@ impl App {
         let t = |name: &str| p.get(name).unwrap_or_default();
         let badge = |id: &str, text: String, help: String, strong: bool| Badge { id: id.into(), text: text.into(), help: help.into(), strong };
         let mut out = Vec::new();
-        let (w, h) = self.source();
-        let name = codec(&t("video-format"));
+        let (w, h) = self.state.borrow().eyes.as_ref().map_or_else(|| self.source(), |f| (f.eye().0 as i32, f.eye().1 as i32));
+        let both = self.state.borrow().eyes.clone();
+        let name = both.as_ref().map_or_else(|| codec(&t("video-format")), |f| f.format().into());
         // Pictures drawn for music have no format of their own.
         if w > 0 && !name.is_empty() {
             let decoder = t("hwdec-current");
             let hard = !["", "no"].contains(&decoder.as_str());
-            let help = if hard { format!("{} ({decoder})", tr("Decoded by the graphics card. Click to use the processor")) } else { tr("Decoded by the processor. Click to use the graphics card") };
+            let help = if both.is_some() { tr("Both eyes are decoded by the processor") } else if hard { format!("{} ({decoder})", tr("Decoded by the graphics card. Click to use the processor")) } else { tr("Decoded by the processor. Click to use the graphics card") };
             out.push(badge("decoder", if hard { "H/W" } else { "S/W" }.into(), help, hard));
             let format = Some(t("video-params/hw-pixelformat")).filter(|f| !f.is_empty()).unwrap_or_else(|| t("video-params/pixelformat"));
             let depth = bits(&format);
@@ -90,7 +91,7 @@ impl App {
         let t = |name: &str| p.get(name).unwrap_or_else(|| "-".into());
         let n = |name: &str| p.number(name).unwrap_or(0.0);
         let mut lines = vec![
-            title_of(&t("path")),
+            title_of(&self.playing_path()),
             format!("{} / {}, {}", clock(n("time-pos")), clock(n("duration")), t("file-format")),
             format!("{}: {} {}x{}, {:.3} fps, {:.1} Mbit/s", tr("Video"), t("video-codec"), t("video-params/w"), t("video-params/h"), n("container-fps"), n("video-bitrate") / 1e6),
             format!("{}: {}, {}, {}", tr("Colors"), t("video-params/pixelformat"), t("video-params/colormatrix"), t("video-params/gamma")),

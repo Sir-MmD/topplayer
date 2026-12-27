@@ -95,7 +95,7 @@ impl App {
     pub fn follow(&self) {
         let device = self.opt("second-output");
         let mut second = self.second.borrow_mut();
-        let path = self.player.get("path").unwrap_or_default();
+        let path = self.playing_path();
         if device.is_empty() || path.is_empty() {
             *second = None;
             return;

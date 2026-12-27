@@ -449,7 +449,7 @@ impl App {
     }
 
     pub fn playing_title(&self) -> String {
-        let path = self.player.get("path").unwrap_or_default();
+        let path = self.playing_path();
         let s = self.state.borrow();
         s.lists.current().map_or_else(|| title_of(&path), Entry::name)
     }

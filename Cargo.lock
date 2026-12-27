@@ -4692,6 +4692,7 @@ dependencies = [
  "slint-build",
  "toml 0.9.12+spec-1.1.0",
  "topplayer-core",
+ "topplayer-mvc",
  "topplayer-vr",
  "wayland-client",
  "zbus",
@@ -4702,6 +4703,13 @@ name = "topplayer-core"
 version = "0.1.0"
 dependencies = [
  "libmpv2-sys",
+]
+
+[[package]]
+name = "topplayer-mvc"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

@@ -134,6 +134,14 @@ impl Player {
         unsafe { sys::mpv_set_wakeup_callback(self.raw(), Some(call), data.cast()) }
     }
 
+    /// Let mpv play addresses that begin with `scheme`, read from what `open` returns for them.
+    pub fn serve(&self, scheme: &str, open: impl Fn(&str) -> Option<Box<dyn Source>> + Send + Sync + 'static) -> Result<()> {
+        let name = c(scheme)?;
+        // Kept as long as the player, which has no call to take a protocol back.
+        let data = Box::into_raw(Box::new(Box::new(open) as Opener));
+        check(unsafe { sys::mpv_stream_cb_add_ro(self.raw(), name.as_ptr(), data.cast(), Some(open_source)) })
+    }
+
     /// Everything that happened since the last call. Does not wait.
     pub fn events(&self) -> Vec<Event> {
         let mut out = Vec::new();
@@ -161,6 +169,43 @@ impl Player {
             });
         }
     }
+}
+
+/// Data for an address served by the program itself.
+pub trait Source: std::io::Read + std::io::Seek + Send {
+    fn size(&self) -> u64;
+}
+
+type Opener = Box<dyn Fn(&str) -> Option<Box<dyn Source>> + Send + Sync>;
+
+unsafe extern "C" fn open_source(data: *mut c_void, address: *mut c_char, info: *mut sys::mpv_stream_cb_info) -> c_int {
+    let address = unsafe { CStr::from_ptr(address) }.to_string_lossy();
+    let Some(source) = (unsafe { &*data.cast::<Opener>() })(&address) else { return sys::mpv_error_MPV_ERROR_LOADING_FAILED };
+    let info = unsafe { &mut *info };
+    info.cookie = Box::into_raw(Box::new(source)).cast();
+    info.read_fn = Some(read_source);
+    info.seek_fn = Some(seek_source);
+    info.size_fn = Some(size_source);
+    info.close_fn = Some(close_source);
+    0
+}
+
+unsafe extern "C" fn read_source(cookie: *mut c_void, buffer: *mut c_char, size: u64) -> i64 {
+    let (source, buffer) = unsafe { (&mut *cookie.cast::<Box<dyn Source>>(), std::slice::from_raw_parts_mut(buffer.cast::<u8>(), size as usize)) };
+    source.read(buffer).map_or(-1, |n| n as i64)
+}
+
+unsafe extern "C" fn seek_source(cookie: *mut c_void, at: i64) -> i64 {
+    let source = unsafe { &mut *cookie.cast::<Box<dyn Source>>() };
+    source.seek(std::io::SeekFrom::Start(at as u64)).map_or(sys::mpv_error_MPV_ERROR_GENERIC.into(), |n| n as i64)
+}
+
+unsafe extern "C" fn size_source(cookie: *mut c_void) -> i64 {
+    unsafe { &*cookie.cast::<Box<dyn Source>>() }.size() as i64
+}
+
+unsafe extern "C" fn close_source(cookie: *mut c_void) {
+    drop(unsafe { Box::from_raw(cookie.cast::<Box<dyn Source>>()) });
 }
 
 /// Draws video frames with the caller's OpenGL context.

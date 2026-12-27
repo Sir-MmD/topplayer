@@ -2,6 +2,7 @@ mod actions;
 mod desktop;
 mod drop;
 mod export;
+mod eyes;
 mod history;
 mod info;
 mod lang;
@@ -56,6 +57,9 @@ struct State {
     soft: bool,
     /// The format found in the name or the file itself.
     guess: topplayer_vr::Detected,
+    /// Set while both eyes of a layered file play through our own stream.
+    eyes: Option<eyes::Film>,
+    both_as: topplayer_vr::Detected,
     /// mpv draws the subtitles once per eye.
     per_eye: bool,
     /// Files from the command line, opened once the window can draw.
@@ -328,7 +332,8 @@ impl App {
             self.set("sub-ass-video-aspect-override", "0");
             String::new()
         };
-        self.set("vf", &[chain.as_str(), &eyes].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(","));
+        let colors = self.state.borrow().eyes.as_ref().map_or("", |f| f.colors);
+        self.set("vf", &[colors, chain.as_str(), &eyes].into_iter().filter(|v| !v.is_empty()).collect::<Vec<_>>().join(","));
     }
 
     fn show_prefs(&self) {
@@ -399,12 +404,26 @@ impl App {
         self.refresh();
     }
 
-    fn loaded(&self) {
+    /// The file or address that plays, also while its two eyes come through our own stream.
+    pub fn playing_path(&self) -> String {
         let path = self.player.get("path").unwrap_or_default();
+        path.strip_prefix(eyes::SCHEME).and_then(|p| p.strip_prefix("://")).map_or(path.clone(), Into::into)
+    }
+
+    fn loaded(&self) {
+        let path = self.playing_path();
+        let both = self.player.get("path").is_some_and(|p| p != path);
+        if !both {
+            self.state.borrow_mut().eyes = None;
+        }
         let size = self.source();
         let detect = self.on("vr-detect");
         self.state.borrow_mut().guess = Default::default();
-        let guess = if detect { from_name(&path, (size.0 > 0).then_some((size.0 as u32, size.1 as u32))) } else { Default::default() };
+        let mut guess = if detect { from_name(&path, (size.0 > 0).then_some((size.0 as u32, size.1 as u32))) } else { Default::default() };
+        if both {
+            let was = self.state.borrow().both_as;
+            guess = topplayer_vr::Detected { layout: Layout::SideBySide, swap_eyes: false, ..was };
+        }
         let output = self.opt("vr-output").parse().ok().and_then(|i: usize| outputs().get(i).map(|o| o.1)).unwrap_or_default();
         let angle = self.opt("vr-angle").parse().unwrap_or(90.0);
         let resume = {
@@ -414,20 +433,22 @@ impl App {
             s.vr.swap_eyes = guess.swap_eyes;
             s.vr.output = output;
             s.vr.camera = Camera { fov: angle, ..Default::default() };
-            s.full_eyes = None;
+            s.full_eyes = both.then_some(true);
             s.guess = guess;
             s.playing_file = path.clone();
             if s.store.get("history") == "yes" {
                 s.history.played(&path);
                 s.history.save();
             }
-            (s.store.get("resume") == "yes").then(|| s.history.positions.get(&path).copied()).flatten()
+            (!both && s.store.get("resume") == "yes").then(|| s.history.positions.get(&path).copied()).flatten()
         };
         if let Some(t) = resume {
             self.run(&["seek", &t.to_string(), "absolute"]);
             self.say(trf("Continuing from {}", &[&clock(t)]));
         }
-        if detect {
+        if both {
+            self.apply_filters();
+        } else {
             self.read_format(path.clone());
         }
         self.learn();
@@ -502,7 +523,7 @@ impl App {
         let chapter = (0..count).rev().find(|i| self.player.number(&format!("chapter-list/{i}/time")).is_some_and(|c| c <= t));
         ui.set_preview_chapter(chapter.and_then(|i| self.player.get(&format!("chapter-list/{i}/title"))).unwrap_or_default().into());
         // Links would need a second download, so they only show the time.
-        let local = self.player.get("path").is_some_and(|p| !p.contains("://"));
+        let local = !self.playing_path().contains("://");
         if local && self.on("thumbnails") && self.source().0 > 0 {
             self.thumbs.send(thumbs::Ask::At(t)).ok();
         }
@@ -512,7 +533,9 @@ impl App {
         let Some(ui) = self.ui.upgrade() else { return };
         let s = self.state.borrow();
         if s.preview.is_some() {
-            ui.set_preview_image(slint::Image::from_rgba8(thumbs::crop(picture, s.vr.layout, s.vr.projection)));
+            // Thumbnails of a layered file only have its first eye.
+            let layout = if s.eyes.is_some() { Layout::Mono } else { s.vr.layout };
+            ui.set_preview_image(slint::Image::from_rgba8(thumbs::crop(picture, layout, s.vr.projection)));
         }
     }
 
@@ -582,6 +605,7 @@ impl App {
         ui.set_vr(active);
         ui.set_subtitle_mode(if per_eye { 0 } else { video::subtitle_mode(&vr) });
         ui.set_subtitle_depth(depth);
+        ui.set_subtitle_shape(if active && !vr.projection.is_vr() { self.eye_aspect() } else { 0.0 });
         self.show_panels();
         ui.window().request_redraw();
     }
@@ -606,7 +630,7 @@ impl App {
         let p = &self.player;
         let new = mpris::Now {
             status: if playing { "Playing" } else if idle { "Stopped" } else { "Paused" },
-            path: p.get("path").unwrap_or_default(),
+            path: self.playing_path(),
             title: p.get("metadata/by-key/title").unwrap_or_else(|| self.playing_title()),
             artist: p.get("metadata/by-key/artist").unwrap_or_default(),
             seconds,
@@ -1487,7 +1511,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         told: Default::default(),
         player: player.clone(),
         state: RefCell::new(State {
-            lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, guess: Default::default(), per_eye: false, waiting: files,
+            lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, guess: Default::default(), eyes: None, both_as: Default::default(), per_eye: false, waiting: files,
             store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), show_facts: false, prompt: Ask::Time, awake: None,
             filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None,
             burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), preview: None,
@@ -1500,6 +1524,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         shot_path,
     });
     APP.with(|a| *a.borrow_mut() = Some(app.clone()));
+    app.serve_eyes();
     ui.global::<Words>().on_translate(|t| tr(&t).into());
     app.prefs.global::<Words>().on_translate(|t| tr(&t).into());
     app.subtools.global::<Words>().on_translate(|t| tr(&t).into());

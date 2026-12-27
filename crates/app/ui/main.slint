@@ -64,6 +64,8 @@ export component Main inherits Window {
     callback double-clicked();
     // How many copies of the subtitle to draw: 0 none, 1 whole view, 2 side by side, 3 stacked.
     in property <int> subtitle-mode;
+    /// Width through height of the drawn picture, 0 when it fills its area.
+    in property <float> subtitle-shape;
     in property <float> subtitle-depth;
     in property <bool> vr;
     in-out property <bool> show-list: true;
@@ -210,10 +212,13 @@ export component Main inherits Window {
                     }
                     if root.subtitle != "" && root.subtitle-mode > 0: Rectangle {
                         for eye in (root.subtitle-mode == 1 ? 1 : 2): Text {
-                            property <length> cell-w: root.subtitle-mode == 2 ? parent.width / 2 : parent.width;
-                            property <length> cell-h: root.subtitle-mode == 3 ? parent.height / 2 : parent.height;
-                            x: (root.subtitle-mode == 2 ? eye * cell-w : 0px) + (eye == 0 ? 1 : -1) * root.subtitle-depth * cell-w / 200;
-                            y: (root.subtitle-mode == 3 ? eye * cell-h : 0px) + cell-h - self.height - cell-h * 0.05;
+                            // The picture without the black bars, so the text has the same place in both eyes.
+                            property <length> all-w: root.subtitle-shape > 0 ? min(parent.width, parent.height * root.subtitle-shape) : parent.width;
+                            property <length> all-h: root.subtitle-shape > 0 ? min(parent.height, parent.width / root.subtitle-shape) : parent.height;
+                            property <length> cell-w: root.subtitle-mode == 2 ? all-w / 2 : root.subtitle-mode == 3 ? all-w : parent.width;
+                            property <length> cell-h: root.subtitle-mode == 3 ? all-h / 2 : root.subtitle-mode == 2 ? all-h : parent.height;
+                            x: (root.subtitle-mode == 1 ? 0px : (parent.width - all-w) / 2) + (root.subtitle-mode == 2 ? eye * cell-w : 0px) + (eye == 0 ? 1 : -1) * root.subtitle-depth * cell-w / 200;
+                            y: (root.subtitle-mode == 1 ? 0px : (parent.height - all-h) / 2) + (root.subtitle-mode == 3 ? eye * cell-h : 0px) + cell-h - self.height - cell-h * 0.05;
                             width: cell-w;
                             text: root.subtitle;
                             horizontal-alignment: center;

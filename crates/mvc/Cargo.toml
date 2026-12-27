@@ -1,0 +1,9 @@
+[package]
+name = "topplayer-mvc"
+description = "Two-view H.264 (3D Blu-ray) decoding for TopPlayer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[build-dependencies]
+cc = "1"

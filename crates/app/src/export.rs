@@ -142,7 +142,11 @@ impl App {
         let on = *subs.iter().find(|i| get(**i, "selected").as_deref() == Some("yes"))?;
         let codec = get(on, "codec").unwrap_or_default();
         match get(on, "external-filename") {
-            Some(file) => Some((file, 0, codec)),
+            // Several tracks can come from one file, as when both eyes play.
+            Some(file) => {
+                let same = subs.iter().filter(|i| get(**i, "external-filename").as_ref() == Some(&file)).position(|i| *i == on)?;
+                Some((file, same, codec))
+            }
             None => {
                 let inside: Vec<_> = subs.into_iter().filter(|i| get(*i, "external").as_deref() != Some("yes")).collect();
                 Some((self.local_file()?, inside.iter().position(|i| *i == on)?, codec))

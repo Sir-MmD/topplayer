@@ -148,6 +148,7 @@ pub const OPTIONS: &[Opt] = &[
     o("VR and 3D", "vr-detect", "Detect VR and 3D", "From the file and its name", Switch, "yes"),
     o("VR and 3D", "vr-output", "3D output for new files", "", Pick(&[("Left eye", "0"), ("Side by side", "2"), ("Top and bottom", "3"), ("Alternate rows", "4"), ("Checkerboard", "6"), ("Red/cyan glasses", "8")]), "0"),
     o("VR and 3D", "vr-angle", "Starting view angle", "", Range(50.0, 130.0, 5.0, "°"), "90"),
+    o("VR and 3D", "both-eyes", "Second eye of spatial video", "Also 3D Blu-ray copies (MKV). Decoded by the processor", Switch, "yes"),
     o("VR and 3D", "headset-screen", "Cinema screen in the headset", "Width of flat and 3D films in your view", Range(30.0, 120.0, 5.0, "°"), "70"),
     o("VR and 3D", "vr-invert", "Drag moves the camera", "Instead of the picture", Switch, "no"),
 
