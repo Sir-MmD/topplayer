@@ -121,7 +121,7 @@ impl App {
             "VR picture" => projections().into_iter().map(|(n, p)| item(n, "", p == vr.projection, move |a: &Rc<App>| a.change_vr(None, |v| v.projection = p))).collect(),
             "VR view" => [("Normal", Lens::Normal), ("Little planet", Lens::LittlePlanet), ("Four cameras", Lens::FourCameras)]
                 .into_iter()
-                .map(|(n, l)| item(n, "", vr.lens == l, move |a: &Rc<App>| a.change_vr(None, |v| v.lens = l)))
+                .map(|(n, l)| item(n, "", vr.lens == l, move |a: &Rc<App>| a.change_vr(None, |v| v.set_lens(l))))
                 .chain([
                     item("Repeat 180° behind you", "", vr.wrap_180, |a: &Rc<App>| a.change_vr(None, |v| v.wrap_180 = !v.wrap_180)),
                     item("Look straight ahead", "Home", false, |a: &Rc<App>| a.change_vr(None, |v| v.camera = Camera::default())),

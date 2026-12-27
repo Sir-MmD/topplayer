@@ -6,6 +6,7 @@ members = ["crates/vr", "crates/core", "crates/mvc", "crates/xr", "crates/app"]
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
+repository = "https://github.com/Sir-MmD/topplayer"
 
 [workspace.dependencies]
 glow = "0.16"

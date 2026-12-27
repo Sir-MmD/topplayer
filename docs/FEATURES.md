@@ -1,6 +1,6 @@
 # Feature checklist
 
-The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built and tested,
+`[x]` means built and tested,
 `[~]` built, but tested only in part or not with the real device or service, `[ ]` not there.
 
 ## VR and 3D
@@ -57,6 +57,7 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 ## Interface
 - [x] Player window with format readout, playlist, right-click menu with lists that open under the pointer, quick adjust, preferences
 - [x] Full screen with controls that slide in at the edges, compact mode, always on top, opacity
+- [x] An icon of its own in the taskbar, also without a package (Wayland desktops with `xdg-toplevel-icon`); `--install` adds the single file to the app menu
 - [x] Several playlists, sort, search, drag and drop, one window for all files
 - [x] Media keys and desktop controls (MPRIS), remappable keys and mouse actions
 - [x] Themes (the default one has the colors of the logo), accent colors, profiles; English, Turkish, German and Spanish

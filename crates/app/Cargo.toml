@@ -4,6 +4,7 @@ description = "TopPlayer, a video player with VR and 3D"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
 
 [dependencies]
 glow.workspace = true

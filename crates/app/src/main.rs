@@ -1270,7 +1270,7 @@ impl App {
                     Lens::LittlePlanet => ("Four cameras", Lens::FourCameras),
                     Lens::FourCameras => ("Normal", Lens::Normal),
                 };
-                self.change_vr(Some(format!("{}: {}", tr("VR view"), tr(name))), |v| v.lens = next);
+                self.change_vr(Some(format!("{}: {}", tr("VR view"), tr(name))), |v| v.set_lens(next));
             }
             "stereo" => {
                 let (name, next) = match vr.layout {

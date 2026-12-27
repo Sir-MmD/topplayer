@@ -164,6 +164,17 @@ impl Settings {
     pub fn is_active(&self) -> bool {
         self.projection.is_vr() || self.layout != Layout::Mono || self.mirror
     }
+
+    /// Change the view. A little planet needs to be seen from straight above, at the widest angle.
+    pub fn set_lens(&mut self, lens: Lens) {
+        let camera = Camera { yaw: self.camera.yaw, ..Camera::default() };
+        if lens == Lens::LittlePlanet {
+            self.camera = Camera { pitch: -90.0, fov: *Camera::FOV.end(), ..camera };
+        } else if self.lens == Lens::LittlePlanet {
+            self.camera = camera;
+        }
+        self.lens = lens;
+    }
 }
 
 #[cfg(test)]
@@ -181,6 +192,17 @@ mod tests {
         assert!(near(forward(Camera::default()), [0.0, 0.0, -1.0]));
         assert!(near(forward(Camera { yaw: 90.0, ..Default::default() }), [1.0, 0.0, 0.0]));
         assert!(near(forward(Camera { pitch: 90.0, ..Default::default() }), [0.0, 1.0, 0.0]));
+    }
+
+    #[test]
+    fn little_planet_looks_down_and_back_up() {
+        let mut s = Settings { camera: Camera { yaw: 30.0, fov: 70.0, ..Default::default() }, ..Default::default() };
+        s.set_lens(Lens::FourCameras);
+        assert_eq!(s.camera.fov, 70.0);
+        s.set_lens(Lens::LittlePlanet);
+        assert_eq!((s.camera.yaw, s.camera.pitch, s.camera.fov), (30.0, -90.0, 150.0));
+        s.set_lens(Lens::Normal);
+        assert_eq!((s.camera.yaw, s.camera.pitch, s.camera.fov), (30.0, 0.0, 90.0));
     }
 
     #[test]

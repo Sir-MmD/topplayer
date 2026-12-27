@@ -17,6 +17,13 @@
       <li>Subtitle search, editing, translation and speech to text</li>
     </ul>
   </description>
+  <url type="homepage">https://github.com/Sir-MmD/topplayer</url>
+  <url type="bugtracker">https://github.com/Sir-MmD/topplayer/issues</url>
+  <url type="vcs-browser">https://github.com/Sir-MmD/topplayer</url>
+  <screenshots>
+    <screenshot type="default"><caption>Look around in 360 degree video</caption><image>https://raw.githubusercontent.com/Sir-MmD/topplayer/v0.1.0/docs/images/vr.webp</image></screenshot>
+    <screenshot><caption>The same video as a little planet</caption><image>https://raw.githubusercontent.com/Sir-MmD/topplayer/v0.1.0/docs/images/planet.webp</image></screenshot>
+  </screenshots>
   <launchable type="desktop-id">topplayer.desktop</launchable>
   <icon type="stock">topplayer</icon>
   <categories><category>AudioVideo</category><category>Video</category><category>Player</category></categories>
