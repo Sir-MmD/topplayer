@@ -182,3 +182,22 @@ impl App {
         });
     }
 }
+
+/// Show the app's icon for a window, once the window is there. Only Wayland needs this.
+pub fn show_icon<W: ComponentHandle + 'static>(window: slint::Weak<W>) {
+    #[cfg(target_os = "linux")]
+    slint::spawn_local(async move {
+        use winit::platform::wayland::WindowExtWayland;
+        use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+        let Some(w) = window.upgrade() else { return };
+        let Ok(w) = w.window().winit_window().await else { return };
+        if let (Some(top), Ok(RawDisplayHandle::Wayland(d))) = (w.xdg_toplevel(), w.display_handle().map(|d| d.as_raw())) {
+            // A desktop without this protocol uses the icon of the menu entry.
+            unsafe { crate::icon::set(d.display.as_ptr(), top.as_ptr()) }.ok();
+            w.request_redraw();
+        }
+    })
+    .ok();
+    #[cfg(not(target_os = "linux"))]
+    drop(window);
+}

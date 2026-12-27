@@ -85,6 +85,47 @@ pub fn power(what: &str) {
     program(name).args(args).spawn().ok();
 }
 
+/// Put this program into the user's app menu with its icon, or take it out again.
+#[cfg(target_os = "linux")]
+pub fn menu_entry(add: bool) -> std::io::Result<()> {
+    let data = std::env::var_os("XDG_DATA_HOME").map_or_else(|| home().join(".local/share"), PathBuf::from);
+    let program_file = std::env::current_exe()?;
+    let files = [
+        (data.join("applications/topplayer.desktop"), entry_for(&program_file.to_string_lossy())),
+        (data.join("icons/hicolor/scalable/apps/topplayer.svg"), include_str!("../../../packaging/topplayer.svg").into()),
+    ];
+    for (path, text) in &files {
+        if add {
+            std::fs::create_dir_all(path.parent().expect("folder"))?;
+            std::fs::write(path, text)?;
+            println!("added {}", path.display());
+        } else if path.exists() {
+            std::fs::remove_file(path)?;
+            println!("removed {}", path.display());
+        }
+    }
+    // Desktops notice the entry by themselves. This one is for "Open with" lists.
+    program("update-desktop-database").arg(data.join("applications")).stdout(Stdio::null()).stderr(Stdio::null()).status().ok();
+    Ok(())
+}
+
+/// The menu entry, starting the program at `path`.
+#[cfg(target_os = "linux")]
+fn entry_for(path: &str) -> String {
+    // Quoted as the desktop entry rules ask: once for the command line, once for the file itself.
+    let mut quoted = String::from("\"");
+    for c in path.chars() {
+        match c {
+            '"' | '`' | '$' => quoted.extend(['\\', '\\', c]),
+            '\\' => quoted.push_str(r"\\\\"),
+            '%' => quoted.push_str("%%"),
+            c => quoted.push(c),
+        }
+    }
+    quoted.push('"');
+    include_str!("../../../packaging/topplayer.desktop").replace("Exec=topplayer", &format!("Exec={quoted}"))
+}
+
 /// Holds off the screen lock and sleep for as long as it exists.
 pub struct Awake(Option<Child>);
 
@@ -144,5 +185,13 @@ mod tests {
         assert!(folders().0.is_absolute());
         let list = "[in#0 @ 01] \"Microphone\" (audio)\r\n[in#0 @ 01] \"FHD cam: left\" (video)\r\n[in#0 @ 01] \"Other\" (video)\r\n";
         assert_eq!(camera_in(list).as_deref(), Some("FHD cam: left"));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn menu_entry_starts_this_file() {
+        let entry = entry_for("/home/a b/100%/$top");
+        assert!(entry.contains("\nExec=\"/home/a b/100%%/\\\\$top\" %U\n"), "{entry}");
+        assert!(entry.contains("\" --new-window\n"));
     }
 }

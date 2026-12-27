@@ -574,7 +574,7 @@ export component Main inherits Window {
                         IconButton { label: root.muted ? Words.t("Unmute") : Words.t("Mute"); icon: root.muted ? "M 3 8 L 3 12 L 6 12 L 10 15.500 L 10 4.500 L 6 8 Z M 13 8 L 17 12 M 17 8 L 13 12" : "M 3 8 L 3 12 L 6 12 L 10 15.500 L 10 4.500 L 6 8 Z M 13 7.500 C 14.300 9 14.300 11 13 12.500 M 15.500 5 C 18.200 8 18.200 12 15.500 15"; clicked => { root.action("mute"); } }
                         Bar { width: root.width >= 860px ? 104px : 70px; max: root.volume-max; value: root.muted ? 0 : root.volume; fill: Look.active; label: Words.t("Volume"); moved(v) => { root.set-volume(v); } }
                         if root.width >= 860px: Text { width: 44px; text: round(root.volume) + "%"; color: Look.soft; horizontal-alignment: right; vertical-alignment: center; }
-                        IconButton { label: Words.t("Playlist"); on: root.show-list; icon: "M 3 5 L 17 5 M 3 10 L 17 10 M 3 15 L 11 15"; clicked => { root.show-list = !root.show-list; } }
+                        IconButton { label: Words.t("Playlist"); on: root.show-list; icon: "M 3 5 L 17 5 M 3 10 L 17 10 M 3 15 L 11 15"; clicked => { root.action("playlist"); } }
                         IconButton { label: Words.t("Full screen"); icon: "M 3 7.500 L 3 3 L 7.500 3 M 12.500 3 L 17 3 L 17 7.500 M 17 12.500 L 17 17 L 12.500 17 M 7.500 17 L 3 17 L 3 12.500"; clicked => { root.action("fullscreen"); } }
                     }
                 }

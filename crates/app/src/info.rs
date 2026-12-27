@@ -77,6 +77,9 @@ impl App {
             };
             let rate = p.number("audio-params/samplerate").unwrap_or(0.0) / 1000.0;
             out.push(badge("next-sound", codec(&sound) + &speakers, format!("{rate} kHz. {}", tr("Click for the next sound track")), false));
+        } else if !self.tracks("audio").is_empty() {
+            // Turned off from the menu. The label stays, so a click brings the sound back.
+            out.push(badge("next-sound", tr("Sound off"), tr("Click for the next sound track"), false));
         }
         let vr = self.state.borrow().vr;
         if vr.is_active() {

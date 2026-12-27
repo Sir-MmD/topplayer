@@ -36,6 +36,7 @@ impl App {
         w.set_target(self.opt("translate-to").into());
         w.set_model(self.model_note().into());
         w.show().ok();
+        crate::desktop::show_icon(w.as_weak());
         if self.editor.borrow().lines.is_empty() && self.subtitle_source().is_some() {
             self.subtool("load");
         }

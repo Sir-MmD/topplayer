@@ -11,6 +11,8 @@ mod eyes;
 #[cfg_attr(not(target_os = "linux"), path = "hdr_none.rs")]
 mod hdr;
 mod history;
+#[cfg(target_os = "linux")]
+mod icon;
 mod info;
 mod lang;
 mod library;
@@ -1065,11 +1067,23 @@ impl App {
         self.say(format!("{} / {}", clock(at.clamp(0.0, total.max(0.0))), clock(total)));
     }
 
-    fn cycle_track(&self, property: &str, label: &str) {
-        self.run(&["cycle", property]);
-        let kind = if property == "aid" { "audio" } else { "sub" };
-        let name = self.tracks(kind).into_iter().find(|t| t.2).map_or("off".into(), |t| t.0);
-        self.say(format!("{}: {}", tr(label), tr(&name)));
+    /// The next sound track. It never ends in silence, muting has a button of its own.
+    fn next_sound(&self) {
+        let tracks = self.tracks("audio");
+        let next = tracks.iter().position(|t| t.2).map_or(0, |i| (i + 1) % tracks.len());
+        if let Some((name, _, on, id)) = tracks.get(next) {
+            if !on {
+                self.set("aid", id);
+            }
+            self.say(format!("{}: {} ({}/{})", tr("Sound"), tr(name), next + 1, tracks.len()));
+            self.show_panels();
+        }
+    }
+
+    fn next_subtitle(&self) {
+        self.run(&["cycle", "sid"]);
+        let name = self.tracks("sub").into_iter().find(|t| t.2).map_or("off".into(), |t| t.0);
+        self.say(format!("{}: {}", tr("Subtitles"), tr(&name)));
         self.show_panels();
     }
 
@@ -1177,8 +1191,8 @@ impl App {
             "louder" => self.nudge("volume", 5.0, "Volume", "%"),
             "quieter" => self.nudge("volume", -5.0, "Volume", "%"),
             "mute" => self.run(&["cycle", "mute"]),
-            "next-sound" => self.cycle_track("aid", "Sound"),
-            "next-subtitle" => self.cycle_track("sid", "Subtitles"),
+            "next-sound" => self.next_sound(),
+            "next-subtitle" => self.next_subtitle(),
             "sound-later" => self.nudge("audio-delay", 0.05, "Sound delay", " s"),
             "sound-earlier" => self.nudge("audio-delay", -0.05, "Sound delay", " s"),
             "subtitle-later" => self.nudge("sub-delay", 0.5, "Subtitle delay", " s"),
@@ -1398,7 +1412,11 @@ impl App {
                 ui.set_show_menu(!ui.get_show_menu());
                 self.show_panels();
             }
-            "playlist" => ui.set_show_list(!ui.get_show_list()),
+            "playlist" => {
+                let show = !ui.get_show_list();
+                ui.set_show_list(show);
+                self.state.borrow_mut().store.set("show-list", if show { "yes" } else { "no" });
+            }
             "adjust" => ui.set_show_adjust(!ui.get_show_adjust()),
             "vr-panel" => {
                 self.state.borrow_mut().tab = 4;
@@ -1408,6 +1426,7 @@ impl App {
             "preferences" => {
                 self.show_prefs();
                 self.prefs.show().ok();
+                desktop::show_icon(self.prefs.as_weak());
             }
             "info" => {
                 let on = !self.state.borrow().show_facts;
@@ -1613,8 +1632,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 println!("TopPlayer {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
+            #[cfg(target_os = "linux")]
+            "--install" | "--uninstall" => {
+                return Ok(system::menu_entry(arg == "--install")?);
+            }
             "--help" => {
-                println!("Usage: topplayer [files, folders or links]\n\n  --mpv NAME=VALUE  change an mpv setting\n  --new-window      do not use a window that is already open\n\nTesting:\n  --shot FILE.ppm   save the window after two seconds and quit\n  --do ACTION       run a menu action first, or SECTION=NUMBER to pick a choice");
+                println!("Usage: topplayer [files, folders or links]\n\n  --mpv NAME=VALUE  change an mpv setting\n  --new-window      do not use a window that is already open\n  --install         add this file to the app menu, with its icon (Linux)\n  --uninstall       take it out of the app menu\n\nTesting:\n  --shot FILE.ppm   save the window after two seconds and quit\n  --do ACTION       run a menu action first, or SECTION=NUMBER to pick a choice");
                 return Ok(());
             }
             "--shot" => shot_path = args.next().map(PathBuf::from),
@@ -1915,6 +1938,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                             app.open(files);
                         }
                         app.watch_drops();
+                        desktop::show_icon(app.ui.clone());
                     });
                 }
                 Err(e) => eprintln!("Could not start video output: {e}"),
@@ -1949,6 +1973,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         _ => {}
     })?;
 
+    ui.set_show_list(app.opt("show-list") != "no");
     app.show_list();
     app.show_panels();
     let timer = slint::Timer::default();
