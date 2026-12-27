@@ -144,7 +144,7 @@ pub fn visual(name: &str) -> Option<&'static str> {
     Some(match name {
         "spectrum" => "showspectrum=s=1280x720:slide=scroll:color=magma:scale=cbrt",
         "bars" => "showcqt=s=1280x720:axis=0:fps=30",
-        "waves" => "showwaves=s=1280x720:mode=cline:rate=30:colors=0xf0644a|0xf3d9b8",
+        "waves" => "showwaves=s=1280x720:mode=cline:rate=30:colors=0xff2f4b|0x00c8e8",
         "scope" => "avectorscope=s=720x720:rate=30:draw=line:rc=240:gc=100:bc=74",
         _ => return None,
     })

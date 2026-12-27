@@ -59,7 +59,7 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 - [x] Full screen with controls that slide in at the edges, compact mode, always on top, opacity
 - [x] Several playlists, sort, search, drag and drop, one window for all files
 - [x] Media keys and desktop controls (MPRIS), remappable keys and mouse actions
-- [x] Themes, accent colors, profiles; English, Turkish, German and Spanish
+- [x] Themes (the default one has the colors of the logo), accent colors, profiles; English, Turkish, German and Spanish
 
 ## Systems
 - [x] Linux on x86-64, as a package or as one file

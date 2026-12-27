@@ -5,6 +5,7 @@ export struct SubLine { start: string, end: string, text: string }
 export struct SubFound { name: string, note: string, exact: bool }
 
 export component Subtitles inherits Window {
+    icon: @image-url("../../../packaging/topplayer.svg");
     title: "TopPlayer: " + Words.t("Subtitle tools");
     preferred-width: 1060px;
     preferred-height: 720px;
@@ -56,7 +57,7 @@ export component Subtitles inherits Window {
                 height: 30px;
                 spacing: 12px;
                 Text { text: root.source; color: Look.ink; font-size: 20px; font-weight: 600; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                Text { text: root.status; color: Look.sail; vertical-alignment: center; }
+                Text { text: root.status; color: Look.active; vertical-alignment: center; }
             }
             if root.page == 0: VerticalLayout {
                 vertical-stretch: 1;
@@ -75,16 +76,16 @@ export component Subtitles inherits Window {
                         width: list.visible-width;
                         height: 34px;
                         border-radius: 6px;
-                        background: i == root.picked ? Look.sail : area.has-hover ? Look.hover : transparent;
+                        background: i == root.picked ? Look.chosen : area.has-hover ? Look.hover : transparent;
                         accessible-role: list-item;
                         accessible-label: l.start + " " + l.text;
                         area := TouchArea { clicked => { root.pick(i); } }
                         HorizontalLayout {
                             padding-left: 10px;
                             spacing: 14px;
-                            Text { width: 86px; text: l.start; color: i == root.picked ? Look.on-sail : Look.soft; vertical-alignment: center; }
-                            Text { width: 86px; text: l.end; color: i == root.picked ? Look.on-sail : Look.soft; vertical-alignment: center; }
-                            Text { text: l.text; color: i == root.picked ? Look.on-sail : Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
+                            Text { width: 86px; text: l.start; color: i == root.picked ? Look.on-chosen : Look.soft; vertical-alignment: center; }
+                            Text { width: 86px; text: l.end; color: i == root.picked ? Look.on-chosen : Look.soft; vertical-alignment: center; }
+                            Text { text: l.text; color: i == root.picked ? Look.on-chosen : Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
                         }
                     }
                 }
@@ -140,7 +141,7 @@ export component Subtitles inherits Window {
                             spacing: 12px;
                             padding: 5px;
                             Text { text: f.name; color: Look.ink; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; }
-                            Text { text: f.note; color: f.exact ? Look.coral : Look.soft; vertical-alignment: center; }
+                            Text { text: f.note; color: f.exact ? Look.active : Look.soft; vertical-alignment: center; }
                             Button { text: Words.t("Use"); enabled: !root.busy; clicked => { root.use(i); } }
                         }
                     }

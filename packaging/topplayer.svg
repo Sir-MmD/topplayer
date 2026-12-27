@@ -1,7 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
-  <rect x="6" y="6" width="116" height="116" rx="26" fill="#2b2928"/>
-  <g fill="none" stroke-width="13">
-    <path d="M40 24v80M88 24v80" stroke="#f3d9b8"/>
-    <path d="M40 82c20 0 28-36 48-36" stroke="#f0644a"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 512 512">
+  <rect x="20" y="20" width="472" height="472" rx="107" fill="#17151f"/>
+  <g id="mark" transform="translate(75.3 121.4) scale(.922)">
+    <path d="M0 24C0 8 14 0 28 6C130 48 262 48 364 6C378 0 392 8 392 24V268C392 284 378 292 364 286C262 244 130 244 28 286C14 292 0 284 0 268Z" fill="#fff"/>
+    <path d="M0 24C0 8 14 0 28 6C52 16 76 23 100 28V264C76 269 52 276 28 286C14 292 0 284 0 268Z" fill="#ff2f4b"/>
+    <path d="M392 24C392 8 378 0 364 6C340 16 316 23 292 28V264C316 269 340 276 364 286C378 292 392 284 392 268Z" fill="#00c8e8"/>
+    <path d="M142 90C142 77 155 70 166 76L260 132C271 139 271 153 260 160L166 216C155 222 142 215 142 202Z" fill="#17151f"/>
   </g>
 </svg>

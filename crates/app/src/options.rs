@@ -41,8 +41,8 @@ const DECODERS: &[(&str, &str)] = if cfg!(windows) {
 };
 
 pub const OPTIONS: &[Opt] = &[
-    o("Window", "theme", "Colors", "", Pick(&[("Graphite", "graphite"), ("Midnight", "midnight"), ("Black", "black"), ("Paper", "paper"), ("High contrast", "contrast")]), "graphite"),
-    o("Window", "accent", "Accent color", "", Pick(&[("Coral", "coral"), ("Sea", "sea"), ("Moss", "moss"), ("Gold", "gold"), ("Violet", "violet")]), "coral"),
+    o("Window", "theme", "Colors", "", Pick(&[("TopPlayer", "topplayer"), ("Graphite", "graphite"), ("Midnight", "midnight"), ("Black", "black"), ("Paper", "paper"), ("High contrast", "contrast")]), "topplayer"),
+    o("Window", "accent", "Accent color", "", Pick(&[("Red", "red"), ("Coral", "coral"), ("Sea", "sea"), ("Moss", "moss"), ("Gold", "gold"), ("Violet", "violet")]), "red"),
     o("Window", "opacity", "Window opacity", "Lower lets the desktop show through", Range(20.0, 100.0, 5.0, "%"), "100"),
     o("Window", "language", "Language", "", Pick(&[("Automatic", "auto"), ("English", "en"), ("Deutsch", "de"), ("Español", "es"), ("Türkçe", "tr")]), "auto"),
     o("Window", "on-top", "Always on top", "", Switch, "no"),

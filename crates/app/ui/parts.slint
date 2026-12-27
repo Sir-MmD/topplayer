@@ -1,16 +1,31 @@
 export global Look {
-    in property <color> ground: #211f1f;
-    in property <color> panel: #2a2727;
-    in property <color> raised: #322e2e;
-    in property <color> line: #4a4442;
-    in property <color> hover: #3b3635;
-    in property <color> ink: #f1ebe4;
-    in property <color> soft: #b9aea4;
-    in property <color> knob: #8a7f78;
-    in property <color> coral: #f0644a;
-    in property <color> sail: #f3d9b8;
-    in property <color> on-sail: #211f1f;
-    out property <color> on-coral: #211f1f;
+    in property <color> ground: #17151f;
+    in property <color> panel: #1f1d29;
+    in property <color> raised: #282535;
+    in property <color> line: #47435a;
+    in property <color> hover: #343044;
+    in property <color> ink: #f7f6fb;
+    in property <color> soft: #b4b0c4;
+    in property <color> knob: #85819a;
+    // The main button and the played part of a bar.
+    in property <color> accent: #ff2f4b;
+    out property <color> on-accent: #17151f;
+    // Whatever is switched on.
+    in property <color> active: #00c8e8;
+    // Chosen rows and grips.
+    in property <color> chosen: #ffffff;
+    in property <color> on-chosen: #17151f;
+}
+
+// The logo without its tile: a screen that goes all the way around. Its colors never change.
+export component Logo inherits Rectangle {
+    height: self.width * 292 / 392;
+    for part in [
+        { color: #ffffff, shape: "M 0 24 C 0 8 14 0 28 6 C 130 48 262 48 364 6 C 378 0 392 8 392 24 L 392 268 C 392 284 378 292 364 286 C 262 244 130 244 28 286 C 14 292 0 284 0 268 Z" },
+        { color: #ff2f4b, shape: "M 0 24 C 0 8 14 0 28 6 C 52 16 76 23 100 28 L 100 264 C 76 269 52 276 28 286 C 14 292 0 284 0 268 Z" },
+        { color: #00c8e8, shape: "M 392 24 C 392 8 378 0 364 6 C 340 16 316 23 292 28 L 292 264 C 316 269 340 276 364 286 C 378 292 392 284 392 268 Z" },
+        { color: #17151f, shape: "M 142 90 C 142 77 155 70 166 76 L 260 132 C 271 139 271 153 260 160 L 166 216 C 155 222 142 215 142 202 Z" },
+    ]: Path { width: 100%; height: 100%; viewbox-width: 392; viewbox-height: 292; fill: part.color; commands: part.shape; }
 }
 
 // Translations. Reading `turn` makes every text update when the language changes.
@@ -52,7 +67,7 @@ export component IconButton inherits Rectangle {
         viewbox-width: 20;
         viewbox-height: 20;
         commands: root.icon;
-        stroke: root.on ? Look.sail : Look.ink;
+        stroke: root.on ? Look.active : Look.ink;
         stroke-width: 1.8px;
         fill: root.filled ? Look.ink : transparent;
     }
@@ -64,7 +79,7 @@ export component Bar inherits Rectangle {
     in property <float> max: 1;
     in property <float> value;
     in property <bool> upright;
-    in property <color> fill: Look.coral;
+    in property <color> fill: Look.accent;
     in property <string> label;
     in property <[float]> knots;
     in property <[float]> marks;
@@ -93,7 +108,7 @@ export component Bar inherits Rectangle {
             background: root.fill;
         }
     }
-    for m in root.marks: Rectangle { x: root.width * m - 3px; y: 1px; width: 6px; height: 6px; border-radius: 3px; background: Look.sail; }
+    for m in root.marks: Rectangle { x: root.width * m - 3px; y: 1px; width: 6px; height: 6px; border-radius: 3px; background: Look.active; }
     for k in root.knots: Rectangle {
         x: root.width * k - 3px;
         width: 6px;
@@ -107,7 +122,7 @@ export component Bar inherits Rectangle {
         width: root.upright ? 20px : 12px;
         height: root.upright ? 12px : 20px;
         border-radius: 4px;
-        background: Look.sail;
+        background: Look.chosen;
     }
     touch := TouchArea {
         pure function at() -> float {
@@ -133,7 +148,7 @@ export component Row inherits Rectangle {
     callback clicked();
     height: 30px;
     border-radius: 8px;
-    background: on ? Look.sail : touch.has-hover ? Look.hover : transparent;
+    background: on ? Look.chosen : touch.has-hover ? Look.hover : transparent;
     accessible-role: button;
     accessible-label: name;
     accessible-action-default => { root.clicked(); }
@@ -144,10 +159,10 @@ export component Row inherits Rectangle {
         spacing: 10px;
         if root.dotted: VerticalLayout {
             alignment: center;
-            Rectangle { width: 8px; height: 14px; border-radius: 4px; background: root.dot ? Look.coral : Look.line; }
+            Rectangle { width: 8px; height: 14px; border-radius: 4px; background: root.dot ? Look.accent : Look.line; }
         }
-        Text { text: root.name; color: root.on ? Look.on-sail : Look.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-        Text { text: root.note; color: root.on ? Look.on-sail : Look.soft; vertical-alignment: center; }
+        Text { text: root.name; color: root.on ? Look.on-chosen : Look.ink; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+        Text { text: root.note; color: root.on ? Look.on-chosen : Look.soft; vertical-alignment: center; }
     }
 }
 
@@ -159,14 +174,14 @@ export component Button inherits Rectangle {
     height: 36px;
     min-width: label.preferred-width + 28px;
     border-radius: 9px;
-    background: main ? Look.coral : touch.has-hover && enabled ? Look.line : Look.hover;
+    background: main ? Look.accent : touch.has-hover && enabled ? Look.line : Look.hover;
     opacity: enabled ? 1 : 0.5;
     accessible-role: button;
     accessible-label: text;
     accessible-enabled: enabled;
     accessible-action-default => { touch.clicked(); }
     touch := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
-    label := Text { text: root.text; color: root.main ? Look.on-coral : Look.ink; font-weight: 600; }
+    label := Text { text: root.text; color: root.main ? Look.on-accent : Look.ink; font-weight: 600; }
 }
 
 export component Field inherits Rectangle {
@@ -180,7 +195,7 @@ export component Field inherits Rectangle {
     horizontal-stretch: 1;
     border-radius: 9px;
     border-width: 1px;
-    border-color: input.has-focus ? Look.sail : Look.line;
+    border-color: input.has-focus ? Look.active : Look.line;
     background: Look.ground;
     clip: true;
     forward-focus: input;
@@ -190,8 +205,8 @@ export component Field inherits Rectangle {
         width: parent.width - 22px;
         height: root.many ? parent.height - 16px : parent.height;
         color: Look.ink;
-        selection-background-color: Look.coral;
-        selection-foreground-color: Look.on-coral;
+        selection-background-color: Look.accent;
+        selection-foreground-color: Look.on-accent;
         single-line: !root.many;
         wrap: root.many ? word-wrap : no-wrap;
         vertical-alignment: root.many ? top : center;

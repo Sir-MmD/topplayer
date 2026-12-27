@@ -1,5 +1,5 @@
 import { ListView } from "std-widgets.slint";
-import { Look, Words, Tip, IconButton, Bar, Row, Button } from "parts.slint";
+import { Look, Logo, Words, Tip, IconButton, Bar, Row, Button } from "parts.slint";
 import { Preferences, Pref } from "prefs.slint";
 import { Subtitles, SubLine, SubFound } from "subs.slint";
 export { Preferences, Pref, Subtitles, SubLine, SubFound, Look, Words, Tip }
@@ -15,6 +15,7 @@ export struct Badge { id: string, text: string, help: string, strong: bool }
 export struct Knob { name: string, text: string, min: float, max: float, value: float }
 
 export component Main inherits Window {
+    icon: @image-url("../../../packaging/topplayer.svg");
     title: file-title == "" ? "TopPlayer" : file-title + " - TopPlayer";
     preferred-width: 1280px;
     preferred-height: 760px;
@@ -144,7 +145,7 @@ export component Main inherits Window {
                             spacing: 9px;
                             VerticalLayout {
                                 alignment: center;
-                                Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; stroke: Look.coral; stroke-width: 2.4px; commands: "M 5 2 L 5 18 M 15 2 L 15 18 M 5 13 C 9 13 11 7 15 7"; }
+                                Logo { width: 26px; }
                             }
                             Text { text: "TopPlayer"; font-weight: 600; color: Look.ink; vertical-alignment: center; }
                         }
@@ -164,8 +165,7 @@ export component Main inherits Window {
                     clip: true;
                     if !root.has-file: Rectangle {
                         background: Look.ground;
-                        Path { x: parent.width - 300px; width: 260px; height: parent.height; viewbox-width: 260; viewbox-height: 600; stroke: Look.hover; stroke-width: 26px; commands: "M 60 -40 L 60 640 M 200 -40 L 200 640"; }
-                        Path { x: parent.width - 300px; width: 260px; height: parent.height; viewbox-width: 260; viewbox-height: 600; stroke: Look.coral; stroke-width: 26px; commands: "M 60 420 C 130 420 130 200 200 200"; }
+                        if video.width >= 620px: Logo { x: 400px + (parent.width - 400px - self.width) / 2; y: (parent.height - self.height) / 2; width: min(parent.width - 460px, 440px); }
                         VerticalLayout {
                             x: 48px;
                             width: 320px;
@@ -178,10 +178,10 @@ export component Main inherits Window {
                                     width: 130px;
                                     height: 44px;
                                     border-radius: 12px;
-                                    background: Look.coral;
+                                    background: Look.accent;
                                     accessible-role: button;
                                     accessible-label: Words.t("Open files");
-                                    Text { text: Words.t("Open files"); color: Look.on-coral; font-weight: 600; font-size: 15px; }
+                                    Text { text: Words.t("Open files"); color: Look.on-accent; font-weight: 600; font-size: 15px; }
                                 }
                             }
                         }
@@ -269,11 +269,11 @@ export component Main inherits Window {
                                 for t[i] in root.tabs: Rectangle {
                                     height: 36px;
                                     border-radius: 7px;
-                                    background: i == root.tab ? Look.sail : Look.ground;
+                                    background: i == root.tab ? Look.chosen : Look.ground;
                                     accessible-role: AccessibleRole.tab;
                                     accessible-label: t;
                                     TouchArea { clicked => { root.pick-tab(i); } }
-                                    Text { text: t; color: i == root.tab ? Look.on-sail : Look.ink; font-weight: 500; }
+                                    Text { text: t; color: i == root.tab ? Look.on-chosen : Look.ink; font-weight: 500; }
                                 }
                             }
                             if root.bands: HorizontalLayout {
@@ -381,7 +381,7 @@ export component Main inherits Window {
                             TouchArea { scroll-event(e) => { accept } }
                             VerticalLayout {
                                 padding: 6px;
-                                Text { height: 32px; text: "  " + root.section-name; color: Look.sail; font-weight: 600; vertical-alignment: center; }
+                                Text { height: 32px; text: "  " + root.section-name; color: Look.active; font-weight: 600; vertical-alignment: center; }
                                 Flickable {
                                     content-height: root.choices.length * 27px;
                                     for c[i] in root.choices: Row { y: i * 27px; height: 26px; width: parent.width; name: c.name; note: c.note; dotted: true; dot: c.on; clicked => { root.choose(i); } }
@@ -412,8 +412,8 @@ export component Main inherits Window {
                                     vertical-alignment: center;
                                     accessible-label: root.prompt;
                                     text: root.prompt-text;
-                                    selection-background-color: Look.coral;
-                                    selection-foreground-color: Look.on-coral;
+                                    selection-background-color: Look.accent;
+                                    selection-foreground-color: Look.on-accent;
                                     init => { self.focus(); self.select-all(); }
                                     accepted => { root.prompted(self.text); keys.focus(); }
                                     key-pressed(e) => { if (e.text == Key.Escape) { root.prompt = ""; keys.focus(); return accept; } reject }
@@ -450,11 +450,11 @@ export component Main inherits Window {
                                     height: 30px;
                                     min-width: tab-name.preferred-width + 22px;
                                     border-radius: 7px;
-                                    background: i == root.list-shown ? Look.sail : tab-touch.has-hover ? Look.hover : Look.ground;
+                                    background: i == root.list-shown ? Look.chosen : tab-touch.has-hover ? Look.hover : Look.ground;
                                     accessible-role: AccessibleRole.tab;
                                     accessible-label: n;
                                     tab-touch := TouchArea { clicked => { root.pick-list(i); } }
-                                    tab-name := Text { text: n; color: i == root.list-shown ? Look.on-sail : Look.ink; font-weight: 500; }
+                                    tab-name := Text { text: n; color: i == root.list-shown ? Look.on-chosen : Look.ink; font-weight: 500; }
                                 }
                             }
                         }
@@ -467,7 +467,7 @@ export component Main inherits Window {
                                     y: 0;
                                     height: 52px;
                                     border-radius: 8px;
-                                    background: item.current ? Look.sail : area.has-hover ? Look.hover : transparent;
+                                    background: item.current ? Look.chosen : area.has-hover ? Look.hover : transparent;
                                     accessible-role: list-item;
                                     accessible-label: item.name;
                                     area := TouchArea {
@@ -480,8 +480,8 @@ export component Main inherits Window {
                                         padding-left: 10px;
                                         padding-right: 10px;
                                         alignment: center;
-                                        Text { text: item.name; color: item.current ? Look.on-sail : Look.ink; font-weight: 500; overflow: elide; }
-                                        Text { text: item.meta; color: item.current ? Look.on-sail : Look.soft; font-size: 13px; overflow: elide; }
+                                        Text { text: item.name; color: item.current ? Look.on-chosen : Look.ink; font-weight: 500; overflow: elide; }
+                                        Text { text: item.meta; color: item.current ? Look.on-chosen : Look.soft; font-size: 13px; overflow: elide; }
                                     }
                                 }
                             }
@@ -515,11 +515,11 @@ export component Main inherits Window {
                             width: 64px;
                             height: 42px;
                             border-radius: 14px;
-                            background: Look.coral;
+                            background: Look.accent;
                             accessible-role: button;
                             accessible-label: root.playing ? Words.t("Pause") : Words.t("Play");
                             TouchArea { clicked => { root.action("play"); } }
-                            Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; fill: Look.on-coral; commands: root.playing ? "M 4 3 L 8.500 3 L 8.500 17 L 4 17 Z M 11.500 3 L 16 3 L 16 17 L 11.500 17 Z" : "M 5 3 L 17 10 L 5 17 Z"; }
+                            Path { width: 20px; height: 20px; viewbox-width: 20; viewbox-height: 20; fill: Look.on-accent; commands: root.playing ? "M 4 3 L 8.500 3 L 8.500 17 L 4 17 Z M 11.500 3 L 16 3 L 16 17 L 11.500 17 Z" : "M 5 3 L 17 10 L 5 17 Z"; }
                         }
                         IconButton { label: Words.t("Previous"); icon: "M 4 4 L 4 16 M 15.500 4.500 L 8 10 L 15.500 15.500 Z"; clicked => { root.action("previous"); } }
                         IconButton { label: Words.t("Next"); icon: "M 16 4 L 16 16 M 4.500 4.500 L 12 10 L 4.500 15.500 Z"; clicked => { root.action("next"); } }
@@ -553,7 +553,7 @@ export component Main inherits Window {
                                         width: tag-text.preferred-width + 14px;
                                         border-radius: 6px;
                                         border-width: 1px;
-                                        border-color: b.strong ? Look.coral : Look.line;
+                                        border-color: b.strong ? Look.active : Look.line;
                                         background: tag-touch.has-hover ? Look.hover : transparent;
                                         accessible-role: button;
                                         accessible-label: b.text + ". " + b.help;
@@ -572,7 +572,7 @@ export component Main inherits Window {
                         if root.width >= 860px: IconButton { label: Words.t("VR and 3D"); on: root.vr; icon: "M 2 6 L 18 6 L 18 15 L 13 15 L 11 12 L 9 12 L 7 15 L 2 15 Z"; clicked => { root.action("vr-panel"); } }
                         if root.width >= 860px: IconButton { label: Words.t("Quick adjust"); on: root.show-adjust; icon: "M 5 3 L 5 8 M 5 12 L 5 17 M 10 3 L 10 12 M 10 16 L 10 17 M 15 3 L 15 5 M 15 9 L 15 17 M 3 10 L 7 10 M 8 14 L 12 14 M 13 7 L 17 7"; clicked => { root.show-adjust = !root.show-adjust; } }
                         IconButton { label: root.muted ? Words.t("Unmute") : Words.t("Mute"); icon: root.muted ? "M 3 8 L 3 12 L 6 12 L 10 15.500 L 10 4.500 L 6 8 Z M 13 8 L 17 12 M 17 8 L 13 12" : "M 3 8 L 3 12 L 6 12 L 10 15.500 L 10 4.500 L 6 8 Z M 13 7.500 C 14.300 9 14.300 11 13 12.500 M 15.500 5 C 18.200 8 18.200 12 15.500 15"; clicked => { root.action("mute"); } }
-                        Bar { width: root.width >= 860px ? 104px : 70px; max: root.volume-max; value: root.muted ? 0 : root.volume; fill: Look.sail; label: Words.t("Volume"); moved(v) => { root.set-volume(v); } }
+                        Bar { width: root.width >= 860px ? 104px : 70px; max: root.volume-max; value: root.muted ? 0 : root.volume; fill: Look.active; label: Words.t("Volume"); moved(v) => { root.set-volume(v); } }
                         if root.width >= 860px: Text { width: 44px; text: round(root.volume) + "%"; color: Look.soft; horizontal-alignment: right; vertical-alignment: center; }
                         IconButton { label: Words.t("Playlist"); on: root.show-list; icon: "M 3 5 L 17 5 M 3 10 L 17 10 M 3 15 L 11 15"; clicked => { root.show-list = !root.show-list; } }
                         IconButton { label: Words.t("Full screen"); icon: "M 3 7.500 L 3 3 L 7.500 3 M 12.500 3 L 17 3 L 17 7.500 M 17 12.500 L 17 17 L 12.500 17 M 7.500 17 L 3 17 L 3 12.500"; clicked => { root.action("fullscreen"); } }
@@ -586,17 +586,17 @@ export component Main inherits Window {
                 width: tip-text.preferred-width + 20px;
                 height: 30px;
                 border-radius: 8px;
-                background: Look.sail;
+                background: Look.chosen;
                 opacity: 0;
                 init => { self.opacity = 1; }
                 animate opacity { delay: 450ms; duration: 90ms; }
-                tip-text := Text { text: Tip.text; color: Look.on-sail; font-size: 13px; font-weight: 500; }
+                tip-text := Text { text: Tip.text; color: Look.on-chosen; font-size: 13px; font-weight: 500; }
             }
             if root.drag-over: Rectangle {
                 z: 6;
                 background: Look.ground.with-alpha(80%);
                 border-width: 3px;
-                border-color: Look.coral;
+                border-color: Look.accent;
                 VerticalLayout {
                     alignment: center;
                     spacing: 8px;

@@ -8,6 +8,7 @@ export struct Pref {
 }
 
 export component Preferences inherits Window {
+    icon: @image-url("../../../packaging/topplayer.svg");
     title: "TopPlayer: " + Words.t("Preferences");
     preferred-width: 1000px;
     preferred-height: 680px;
@@ -75,24 +76,26 @@ export component Preferences inherits Window {
                                     width: 52px;
                                     height: 28px;
                                     border-radius: 8px;
-                                    background: r.on ? Look.coral : Look.line;
+                                    background: r.on ? Look.active : Look.ground;
+                                    border-width: 2px;
+                                    border-color: r.on ? Look.active : Look.line;
                                     accessible-role: switch;
                                     accessible-label: r.name;
                                     accessible-checked: r.on;
                                     TouchArea { clicked => { root.change(r.key, r.on ? "no" : "yes"); } }
-                                    Rectangle { x: r.on ? parent.width - 16px : 4px; width: 12px; height: 20px; border-radius: 4px; background: Look.ink; }
+                                    Rectangle { x: r.on ? parent.width - 16px : 4px; width: 12px; height: 20px; border-radius: 4px; background: r.on ? Look.on-chosen : Look.ink; }
                                 }
                                 if r.kind == 1 || r.kind == 4: Rectangle {
                                     width: 210px;
                                     height: 38px;
                                     border-radius: 8px;
-                                    background: root.recording == r.key && r.kind == 4 ? Look.sail : press.has-hover ? Look.line : Look.hover;
+                                    background: root.recording == r.key && r.kind == 4 ? Look.chosen : press.has-hover ? Look.line : Look.hover;
                                     accessible-role: button;
                                     accessible-label: r.name + ": " + r.text;
                                     press := TouchArea {
                                         clicked => { if (r.kind == 4) { keys.focus(); root.record(r.key); } else { list.show(); } }
                                     }
-                                    Text { x: 12px; width: parent.width - 24px; text: root.recording == r.key && r.kind == 4 ? Words.t("Press a key") : r.text; color: root.recording == r.key && r.kind == 4 ? Look.on-sail : Look.ink; overflow: elide; }
+                                    Text { x: 12px; width: parent.width - 24px; text: root.recording == r.key && r.kind == 4 ? Words.t("Press a key") : r.text; color: root.recording == r.key && r.kind == 4 ? Look.on-chosen : Look.ink; overflow: elide; }
                                     list := PopupWindow {
                                         y: parent.height + 4px;
                                         width: 210px;
@@ -124,7 +127,7 @@ export component Preferences inherits Window {
                                     border-radius: 8px;
                                     background: Look.panel;
                                     border-width: 1px;
-                                    border-color: field.has-focus ? Look.sail : Look.line;
+                                    border-color: field.has-focus ? Look.active : Look.line;
                                     field := TextInput { x: 12px; width: parent.width - 24px; text: r.text; color: Look.ink; single-line: true; vertical-alignment: center; accessible-label: r.name; accepted => { root.change(r.key, self.text); } changed has-focus => { if (!self.has-focus) { root.change(r.key, self.text); } } }
                                 }
                             }
