@@ -294,6 +294,11 @@ impl SoftVideo {
         Ok(Self { raw, _player: player.clone() })
     }
 
+    /// Whether a frame waits to be fetched. The player holds everything else until it is.
+    pub fn waiting(&self) -> bool {
+        unsafe { sys::mpv_render_context_update(self.raw) & u64::from(sys::mpv_render_update_flag_MPV_RENDER_UPDATE_FRAME) != 0 }
+    }
+
     /// The current frame as RGBA rows, `w` by `h` pixels.
     pub fn render(&self, w: usize, h: usize) -> Result<Vec<u8>> {
         let mut pixels = vec![0u8; w * h * 4];

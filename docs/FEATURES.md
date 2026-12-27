@@ -23,7 +23,7 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 - [ ] 3D from a Blu-ray disc itself, where the second eye is in a separate stream
 
 ## Playback
-- [x] Files, folders, resume, bookmarks, chapters, seek thumbnails, recent files, favorites
+- [x] Files, folders, resume, bookmarks, chapters, seek thumbnails of the exact frame, recent files, favorites
 - [x] Speed, section repeat, adjustable skips, frame step, go to a time, shuffle, repeat modes
 - [x] DVD with menus by key and mouse, DVD and Blu-ray titles and chapters from a folder
 - [~] Blu-ray menus, discs in a drive, audio CD, webcam: no hardware tested
@@ -55,7 +55,7 @@ The goal is every PotPlayer feature that makes sense on Linux. `[x]` means built
 - [~] Online search (OpenSubtitles) and translation (LibreTranslate, DeepL): tested with stand-ins
 
 ## Interface
-- [x] Player window with format readout, playlist, right-click menu, quick adjust, preferences
+- [x] Player window with format readout, playlist, right-click menu with lists that open under the pointer, quick adjust, preferences
 - [x] Full screen with controls that slide in at the edges, compact mode, always on top, opacity
 - [x] Several playlists, sort, search, drag and drop, one window for all files
 - [x] Media keys and desktop controls (MPRIS), remappable keys and mouse actions

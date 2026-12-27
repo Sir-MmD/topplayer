@@ -110,6 +110,8 @@ struct App {
     state: RefCell<State>,
     screen: RefCell<Option<video::Screen>>,
     thumbs: std::sync::mpsc::Sender<thumbs::Ask>,
+    /// The position of the picture above the seek bar.
+    preview_shown: Cell<f64>,
     shot: Cell<Option<Instant>>,
     shot_path: Option<PathBuf>,
     /// The brightness limit in nits while the picture goes out as HDR.
@@ -162,6 +164,13 @@ fn title_of(file: &str) -> String {
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items))
+}
+
+/// Leaves a list alone when nothing in it changed, so the entry under the pointer stays the same one.
+fn replace<T: Clone + PartialEq + 'static>(old: ModelRc<T>, new: Vec<T>, set: impl Fn(ModelRc<T>)) {
+    if old.row_count() != new.len() || old.iter().zip(&new).any(|(a, b)| a != *b) {
+        set(model(new));
+    }
 }
 
 fn projections() -> Vec<(&'static str, Projection)> {
@@ -550,16 +559,19 @@ impl App {
         // Links would need a second download, so they only show the time.
         let local = !self.playing_path().contains("://");
         if local && self.on("thumbnails") && self.source().0 > 0 {
+            ui.set_preview_late((self.preview_shown.get() - t).abs() > 1.0);
             self.thumbs.send(thumbs::Ask::At(t)).ok();
         }
     }
 
-    fn show_preview(&self, _t: f64, picture: &thumbs::Picture) {
+    fn show_preview(&self, t: f64, picture: &thumbs::Picture) {
         let Some(ui) = self.ui.upgrade() else { return };
         let s = self.state.borrow();
         if s.preview.is_some() {
             // Thumbnails of a layered file only have its first eye.
             let layout = if s.eyes.is_some() { Layout::Mono } else { s.vr.layout };
+            self.preview_shown.set(t);
+            ui.set_preview_late(s.preview.is_some_and(|now| (now - t).abs() > 1.0));
             ui.set_preview_image(slint::Image::from_rgba8(thumbs::crop(picture, layout, s.vr.projection)));
         }
     }
@@ -855,13 +867,13 @@ impl App {
             let note = if section { "›".to_string() } else { s.keys_of(id).split(' ').next().unwrap_or("").to_string() };
             MenuEntry { id: (*id).into(), name: tr(name).into(), note: note.into(), section, gap: *gap }
         });
-        ui.set_menu(model(entries.collect()));
+        replace(ui.get_menu(), entries.collect(), |m| ui.set_menu(m));
         drop(s);
         ui.set_section(section.as_str().into());
         let label = menu::MAIN.iter().find(|m| m.0 == section).map_or(section.as_str(), |m| m.1);
         ui.set_section_name(tr(label).into());
         let choices = if ui.get_show_menu() { self.choices(&section) } else { Vec::new() };
-        ui.set_choices(model(choices.into_iter().map(|c| Choice { name: tr(&c.name).into(), note: tr(&c.note).into(), on: c.on }).collect()));
+        replace(ui.get_choices(), choices.into_iter().map(|c| Choice { name: tr(&c.name).into(), note: tr(&c.note).into(), on: c.on }).collect(), |m| ui.set_choices(m));
         let tab = self.state.borrow().tab;
         ui.set_tabs(model(TABS.iter().map(|t| tr(t).into()).collect()));
         ui.set_tab(tab as i32);
@@ -1500,7 +1512,7 @@ impl App {
         self.show_panels();
     }
 
-    /// Test input: `move X Y`, `click X Y`, `key K`, `wait`, `menu`, `SECTION=N`, or an action name.
+    /// Test input: `move X Y`, `click X Y`, `right-click X Y`, `key K`, `wait`, `menu`, `SECTION=N`, or an action name.
     /// Negative positions count from the right or bottom edge.
     fn scripted(self: &Rc<Self>, step: &str) {
         use slint::platform::{PointerEventButton, WindowEvent};
@@ -1525,8 +1537,16 @@ impl App {
                 ui.window().dispatch_event(WindowEvent::KeyReleased { text });
             }
             "wait" => {}
+            "right-click" => {
+                let (position, button) = (place(), PointerEventButton::Right);
+                ui.window().dispatch_event(WindowEvent::PointerMoved { position });
+                ui.window().dispatch_event(WindowEvent::PointerPressed { position, button });
+                ui.window().dispatch_event(WindowEvent::PointerReleased { position, button });
+            }
+            "sections" => println!("section = {}, open = {}, entries = {}", ui.get_section(), ui.get_section_open(), ui.get_choices().row_count()),
             "menu" => {
                 ui.set_show_menu(true);
+                ui.set_section_open(true);
                 self.show_panels();
             }
             "page" => {
@@ -1670,6 +1690,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         config,
         data,
         screen: RefCell::new(None),
+        preview_shown: Cell::new(-1.0),
         thumbs: thumbs::start(|t, picture| later(move |app| app.show_preview(t, &picture))),
         shot: Cell::new(None),
         shot_path,
@@ -1724,8 +1745,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ui.set_menu_x((ui.get_video_w() - if ui.get_full() || ui.get_bare() { 860.0 } else { 548.0 }).max(0.0));
             ui.set_menu_y((y - ui.get_video_y()).max(0.0));
             ui.set_show_menu(true);
+            ui.set_section_y(0.0);
+            ui.set_section_open(true);
             a.show_panels();
         }
+    });
+    on!(on_open_section, |a, id| {
+        a.state.borrow_mut().section = id.into();
+        a.show_panels();
     });
     on!(on_find, |a, text| {
         a.state.borrow_mut().filter = text.to_lowercase();

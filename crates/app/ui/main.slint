@@ -60,7 +60,7 @@ export component Main inherits Window {
     callback prompted(string);
     callback middle-clicked();
     callback menu-opened();
-    changed show-menu => { if (root.show-menu) { root.menu-opened(); } }
+    changed show-menu => { if (root.show-menu) { root.menu-opened(); } else { root.section-open = false; } }
     callback double-clicked();
     // How many copies of the subtitle to draw: 0 none, 1 whole view, 2 side by side, 3 stacked.
     in property <int> subtitle-mode;
@@ -79,12 +79,16 @@ export component Main inherits Window {
     in property <float> preview-at: -1;
     in property <image> preview-image;
     in property <string> preview-time;
+    in property <bool> preview-late;
     in property <string> preview-chapter;
     in-out property <length> menu-x;
     in-out property <length> menu-y;
     in property <[MenuEntry]> menu;
     in property <[Choice]> choices;
     in property <string> section;
+    in-out property <bool> section-open;
+    in-out property <length> section-y;
+    callback open-section(string);
     in property <string> section-name;
     in property <[string]> tabs;
     in property <int> tab;
@@ -303,12 +307,29 @@ export component Main inherits Window {
                         background: Look.ground.with-alpha(85%);
                         sheet := Text { text: root.facts; color: Look.ink; font-size: 15px; }
                     }
-                    if root.show-menu: Rectangle {
+                    if root.show-menu: popup := Rectangle {
                         property <length> tall: min(parent.height - 8px, 24px + root.menu.length * 27px);
+                        property <length> space: parent.height;
+                        // The entry the pointer rests on, until its section opens.
+                        property <string> want;
+                        property <bool> want-list;
+                        property <length> want-y;
                         x: root.menu-x;
                         y: min(root.menu-y, max(0px, parent.height - self.height));
                         width: 540px;
                         height: tall;
+                        // Whoever moves right is on the way to the open list, and crosses other entries without meaning them.
+                        property <length> last-x;
+                        property <bool> leaving;
+                        pause := Timer {
+                            interval: root.section-open && popup.leaving ? 400ms : 60ms;
+                            running: popup.want != "";
+                            triggered => {
+                                if (popup.want-list) { root.open-section(popup.want); root.section-y = popup.want-y; }
+                                root.section-open = popup.want-list;
+                                popup.want = "";
+                            }
+                        }
                         // The wheel never reaches the picture through the menu, not even at the end of the list.
                         TouchArea { x: 0; width: 240px; scroll-event(e) => { accept } }
                         Rectangle {
@@ -319,25 +340,42 @@ export component Main inherits Window {
                             border-radius: 14px;
                             background: Look.raised;
                             clip: true;
-                            Flickable {
+                            entries := Flickable {
                                 x: 6px;
                                 y: 6px;
                                 width: parent.width - 12px;
                                 height: parent.height - 12px;
                                 content-height: root.menu.length * 27px;
                                 left := VerticalLayout {
-                                    for m in root.menu: VerticalLayout {
+                                    for m in root.menu: entry := VerticalLayout {
                                         padding-bottom: m.gap ? 4px : 0px;
-                                        Row { height: 26px; name: m.name; note: m.note; on: m.section && m.id == root.section; clicked => { root.action(m.id); } }
+                                        Row {
+                                            height: 26px;
+                                            name: m.name;
+                                            note: m.note;
+                                            on: m.section && root.section-open && m.id == root.section;
+                                            changed over => {
+                                                if (self.over) {
+                                                    popup.leaving = self.pointer-x > popup.last-x + 1px;
+                                                    popup.last-x = self.pointer-x;
+                                                    popup.want = self.on || !(m.section || root.section-open) ? "" : m.id;
+                                                    popup.want-list = m.section;
+                                                    popup.want-y = entry.y + entries.content-y;
+                                                    if (popup.want != "") { pause.restart(); }
+                                                } else if (popup.want == m.id) { popup.want = ""; }
+                                            }
+                                            clicked => { popup.want = ""; root.action(m.id); if (m.section) { root.section-open = true; root.section-y = entry.y + entries.content-y; } }
+                                        }
                                     }
                                 }
                             }
                         }
-                        if root.choices.length > 0: Rectangle {
+                        if root.section-open && root.choices.length > 0: Rectangle {
                             x: 246px;
-                            y: 0;
+                            // Beside its entry, moved up when the window ends before the list does.
+                            y: clamp(root.section-y, -popup.y, max(-popup.y, popup.space - popup.y - self.height - 4px));
                             width: 290px;
-                            height: min(parent.height, 46px + root.choices.length * 27px);
+                            height: min(popup.space - 8px, 46px + root.choices.length * 27px);
                             border-radius: 14px;
                             background: Look.raised;
                             TouchArea { scroll-event(e) => { accept } }
@@ -581,6 +619,9 @@ export component Main inherits Window {
                     width: 224px;
                     height: 224px * root.preview-image.height / root.preview-image.width;
                     source: root.preview-image;
+                    // The picture of another position, until the right one is decoded.
+                    opacity: root.preview-late ? 35% : 100%;
+                    animate opacity { duration: root.preview-late ? 250ms : 60ms; easing: root.preview-late ? ease-in-quint : ease-out; }
                 }
                 words := VerticalLayout {
                     y: parent.height - self.preferred-height - 6px;

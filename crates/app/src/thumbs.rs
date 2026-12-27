@@ -25,7 +25,9 @@ fn work(asks: &Receiver<Ask>, done: impl Fn(f64, Picture)) {
     let mut open: Option<(Player, SoftVideo)> = None;
     let mut path = String::new();
     let mut cache: HashMap<u64, Picture> = HashMap::new();
-    while let Ok(first) = asks.recv() {
+    // An ask that arrived while an older one was still being decoded.
+    let mut next: Option<Ask> = None;
+    while let Some(first) = next.take().or_else(|| asks.recv().ok()) {
         // Only the newest position matters while the mouse is moving.
         let mut want = None;
         for ask in std::iter::once(first).chain(asks.try_iter()) {
@@ -38,7 +40,7 @@ fn work(asks: &Receiver<Ask>, done: impl Fn(f64, Picture)) {
             }
         }
         let Some(t) = want else { continue };
-        let key = (t * 2.0) as u64;
+        let key = (t * 25.0) as u64;
         if let Some(picture) = cache.get(&key) {
             done(t, picture.clone());
             continue;
@@ -47,13 +49,36 @@ fn work(asks: &Receiver<Ask>, done: impl Fn(f64, Picture)) {
             open = load(&path);
         }
         let Some((player, video)) = &open else { continue };
-        player.events();
-        if player.command(&["seek", &t.to_string(), "absolute+keyframes"]).is_err() || !wait(player, &Event::Restarted) {
-            continue;
-        }
         let shape = player.number("video-params/aspect").unwrap_or(1.78).clamp(0.3, 4.0);
         let (w, h) = if shape > 1.0 { (480, (480.0 / shape) as usize & !1) } else { ((480.0 * shape) as usize & !1, 480) };
-        if let Ok(pixels) = video.render(w, h) {
+        // The very frame a click would go to, not the nearest one that is quick to reach.
+        player.events();
+        if player.command(&["seek", &t.to_string(), "absolute+exact"]).is_err() {
+            continue;
+        }
+        let start = Instant::now();
+        let mut pixels = None;
+        let ready = loop {
+            let done = player.events().contains(&Event::Restarted);
+            if video.waiting() {
+                pixels = video.render(w, h).ok();
+            }
+            if done {
+                break true;
+            }
+            // In films that decode slowly, give up on an old position for a newer one, but still show some on the way.
+            if start.elapsed() > PATIENCE && next.is_none() {
+                next = asks.try_recv().ok();
+            }
+            if next.is_some() || start.elapsed() > Duration::from_secs(8) {
+                break false;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        };
+        if !ready {
+            continue;
+        }
+        if let Some(pixels) = pixels.or_else(|| video.render(w, h).ok()) {
             let picture = Picture::clone_from_slice(&pixels, w as u32, h as u32);
             if cache.len() > 400 {
                 cache.clear();
@@ -63,6 +88,8 @@ fn work(asks: &Receiver<Ask>, done: impl Fn(f64, Picture)) {
         }
     }
 }
+
+const PATIENCE: Duration = Duration::from_millis(250);
 
 fn wait(player: &Player, event: &Event) -> bool {
     let start = Instant::now();
@@ -76,9 +103,11 @@ fn wait(player: &Player, event: &Event) -> bool {
 }
 
 fn load(path: &str) -> Option<(Player, SoftVideo)> {
+    // Half the processor is enough to be quicker than a graphics chip here, and leaves the film alone.
+    let threads = (std::thread::available_parallelism().map_or(4, usize::from) / 2).clamp(2, 12).to_string();
     let player = Player::new(&[
         ("vo", "libmpv"), ("config", "no"), ("ao", "null"), ("aid", "no"), ("sid", "no"), ("pause", "yes"), ("keep-open", "yes"), ("hwdec", "no"),
-        ("vd-lavc-skiploopfilter", "all"), ("vd-lavc-fast", "yes"), ("vd-lavc-threads", "4"), ("demuxer-max-bytes", "8MiB"), ("demuxer-readahead-secs", "0"),
+        ("vd-lavc-skiploopfilter", "all"), ("vd-lavc-fast", "yes"), ("vd-lavc-threads", &threads), ("demuxer-max-bytes", "8MiB"), ("demuxer-readahead-secs", "0"),
         ("sws-scaler", "fast-bilinear"), ("osd-level", "0"), ("load-scripts", "no"), ("ytdl", "no"), ("keepaspect", "no"),
     ])
     .ok()?;
@@ -119,7 +148,7 @@ pub fn contact_sheet(path: &str, out: &std::path::Path, columns: u32, rows: u32)
     for i in 0..total {
         let at = length * (f64::from(i) + 0.5) / f64::from(total);
         player.events();
-        player.command(&["seek", &at.to_string(), "absolute+keyframes"]).map_err(|e| e.to_string())?;
+        player.command(&["seek", &at.to_string(), "absolute+exact"]).map_err(|e| e.to_string())?;
         if !wait(&player, &Event::Restarted) {
             continue;
         }
@@ -128,4 +157,46 @@ pub fn contact_sheet(path: &str, out: &std::path::Path, columns: u32, rows: u32)
         image::imageops::replace(&mut sheet, &cell, i64::from(GAP + i % columns * (w + GAP)), i64::from(GAP + i / columns * (h + GAP)));
     }
     sheet.save(out).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[cfg_attr(whole, ignore = "the test program has no ffmpeg inside")]
+    fn shows_the_exact_frame() {
+        // One keyframe in eight seconds, and every frame a little brighter than the one before.
+        let file = std::env::temp_dir().join(format!("topplayer-thumb-{}.mkv", std::process::id()));
+        crate::online::ffmpeg(&["-f", "lavfi", "-i", "color=black:s=160x90:r=25:d=8,format=gray,geq=lum=N+20,format=yuv420p", "-c:v", "libx264", "-qp", "4", "-g", "999", &file.to_string_lossy()]).unwrap();
+        let (send, receive) = channel();
+        let ask = start(move |t, picture| { send.send((t, f32::from(picture.as_bytes()[0]))).ok(); });
+        ask.send(Ask::Open(file.to_string_lossy().into())).unwrap();
+        let brightness = |t: f64| {
+            ask.send(Ask::At(t)).unwrap();
+            let (at, value) = receive.recv_timeout(Duration::from_secs(10)).unwrap();
+            assert_eq!(at, t);
+            value
+        };
+        for t in [6.02, 0.5, 7.5, 3.3, 3.34, 1.0] {
+            let frame = brightness(t) - 20.0;
+            assert!((f64::from(frame) - t * 25.0).abs() < 1.6, "at {t} the picture is frame {frame}");
+        }
+        std::fs::remove_file(file).ok();
+    }
+
+    /// How long pictures take: TOPPLAYER_CLIP=FILE cargo test --release speed -- --ignored --nocapture
+    #[test]
+    #[ignore = "needs a film"]
+    fn speed() {
+        let (send, receive) = channel();
+        let ask = start(move |_, _| { send.send(()).ok(); });
+        ask.send(Ask::Open(std::env::var("TOPPLAYER_CLIP").unwrap())).unwrap();
+        for t in [1.0, 11.0, 19.5, 25.0, 38.0, 49.9, 30.1] {
+            let start = Instant::now();
+            ask.send(Ask::At(t)).unwrap();
+            receive.recv_timeout(Duration::from_secs(20)).unwrap();
+            println!("{t} s: {} ms", start.elapsed().as_millis());
+        }
+    }
 }
