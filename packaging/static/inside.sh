@@ -75,10 +75,25 @@ unpack() { fresh "$1"; mkdir -p "$build/$1"; tar xf /work/src/$2 -C "$build/$1" 
 with_meson() { # NAME ARCHIVE OPTIONS...
     local name=$1 file=$2; shift 2
     if [ -d "/work/src/$file" ]; then fresh "$name"; cp -a "/work/src/$file" "$build/$name"; cd "$build/$name"; else unpack "$name" "$file"; fi
+    if [ "$(type -t "patch_$name")" = function ]; then "patch_$name"; fi
     meson setup out --cross-file /work/$arch/meson.ini --prefix=/usr/local --libdir=lib --buildtype=release --default-library=static --prefer-static -Dwrap_mode=nodownload "$@"
     ninja -C out
     DESTDIR=$root meson install -C out --no-rebuild
 }
+here_cmake() { # OPTIONS...: build the current folder
+    cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=$arch \
+        -DCMAKE_C_COMPILER=$triple-gcc -DCMAKE_CXX_COMPILER=$triple-g++ -DCMAKE_SYSROOT="$root" -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" -DPKG_CONFIG_EXECUTABLE="$(which $pc)" \
+        -DCMAKE_FIND_ROOT_PATH="$root" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF "$@"
+    ninja -C out
+    DESTDIR=$root cmake --install out
+}
+with_cmake() { local name=$1 file=$2; shift 2; unpack "$name" "$file"; here_cmake "$@"; } # NAME ARCHIVE OPTIONS...
+here_configure() { # OPTIONS...: build the current folder
+    ./configure --host=$triple --prefix=/usr/local --disable-shared --enable-static CC="$triple-gcc --sysroot=$root" CXX="$triple-g++ --sysroot=$root" PKG_CONFIG=$pc CFLAGS="$flags" CXXFLAGS="$flags" "$@"
+    make -j"${jobs:-$(nproc)}"
+    make install DESTDIR="$root"
+}
+with_configure() { local name=$1 file=$2; shift 2; unpack "$name" "$file"; here_configure "$@"; } # NAME ARCHIVE OPTIONS...
 
 lazy() { # NAME SONAME
     local real p; real=$(ls "$libs/$2"* | head -1)
@@ -117,16 +132,12 @@ once fontconfig fonts
 once libass with_meson libass libass.tar.xz -Dfontconfig=enabled -Dasm=enabled -Dlibunibreak=disabled -Dtest=disabled
 once lcms2 with_meson lcms2 lcms2.tar.gz -Dtests=disabled -Dutils=false
 once rubberband with_meson rubberband rubberband.tar.bz2 -Dfft=builtin -Dresampler=builtin -Dcmdline=disabled -Djni=disabled -Dladspa=disabled -Dlv2=disabled -Dvamp=disabled -Dtests=disabled
-archives() {
-    unpack libarchive libarchive.tar.xz
-    cmake -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr/local -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_SYSTEM_NAME=Linux -DCMAKE_SYSTEM_PROCESSOR=$arch \
-        -DCMAKE_C_COMPILER=$triple-gcc -DCMAKE_SYSROOT="$root" -DCMAKE_C_FLAGS="$flags" -DCMAKE_FIND_ROOT_PATH="$root" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY \
-        -DBUILD_SHARED_LIBS=OFF -DBUILD_TESTING=OFF -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_OPENSSL=OFF -DENABLE_LIBXML2=OFF -DENABLE_EXPAT=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF -DENABLE_ZSTD=OFF -DENABLE_LZ4=OFF -DENABLE_LIBB2=OFF -DENABLE_NETTLE=OFF -DENABLE_ICONV=OFF
-    ninja -C out
-    DESTDIR=$root cmake --install out
-}
-once libarchive archives
+once libarchive with_cmake libarchive libarchive.tar.xz -DBUILD_TESTING=OFF -DENABLE_TEST=OFF -DENABLE_TAR=OFF -DENABLE_CPIO=OFF -DENABLE_CAT=OFF -DENABLE_UNZIP=OFF -DENABLE_OPENSSL=OFF -DENABLE_LIBXML2=OFF \
+    -DENABLE_EXPAT=OFF -DENABLE_ACL=OFF -DENABLE_XATTR=OFF -DENABLE_ZSTD=OFF -DENABLE_LZ4=OFF -DENABLE_LIBB2=OFF -DENABLE_NETTLE=OFF -DENABLE_ICONV=OFF
 once libplacebo with_meson libplacebo libplacebo -Dvulkan=disabled -Dopengl=enabled -Dglslang=disabled -Dshaderc=disabled -Dd3d11=disabled -Dlcms=enabled -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled -Ddemos=false -Dtests=false
+
+prefix=$root/usr/local pc_prefix=/usr/local
+. /repo/packaging/decoders.sh
 
 codecs() {
     unpack ffmpeg ffmpeg.tar.xz
@@ -136,7 +147,7 @@ codecs() {
         --extra-cflags="$flags -I$root/usr/local/include" --extra-ldflags="-L$root/usr/local/lib" --extra-libs="-lstdc++ -lm -lpthread" \
         --enable-static --disable-shared --enable-pic --disable-debug --disable-doc --disable-ffplay --enable-gpl --enable-version3 --disable-autodetect \
         --enable-iconv --enable-zlib --enable-bzlib --enable-lzma --enable-openssl --enable-libxml2 --enable-libdav1d --enable-libaom --enable-libx264 --enable-libmp3lame --enable-libwebp --enable-libzimg \
-        --enable-libass --enable-libfreetype --enable-libfontconfig --enable-libharfbuzz --enable-libfribidi --enable-libbluray --enable-libdrm --enable-vaapi --enable-ffnvcodec --enable-nvdec --enable-cuvid --enable-nvenc --enable-v4l2-m2m \
+        --enable-libass --enable-libfreetype --enable-libfontconfig --enable-libharfbuzz --enable-libfribidi --enable-libbluray --enable-libdrm --enable-vaapi --enable-ffnvcodec --enable-nvdec --enable-cuvid --enable-nvenc --enable-v4l2-m2m $more_decoders \
         || { tail -30 ffbuild/config.log; exit 1; }
     make -j"$(nproc)"
     make install DESTDIR="$root"
@@ -150,6 +161,7 @@ codecs() {
     $triple-ar rcs "$root/usr/local/lib/libfftools.a" ffmpeg-all.o ffprobe-all.o
 }
 once ffmpeg codecs
+patch_mpv() { patch -p1 < /repo/packaging/mpv-dolby-vision.patch; }
 once mpv with_meson mpv mpv.tar.gz -Dauto_features=disabled -Dcplayer=false -Dlibmpv=true -Dbuild-date=false -Dlua=luajit -Dgl=enabled -Dplain-gl=enabled -Degl=enabled -Ddrm=enabled -Dvaapi=enabled -Dvaapi-drm=enabled \
     -Dcuda-hwaccel=enabled -Dcuda-interop=enabled -Dalsa=enabled -Dpulse=enabled -Dcdda=enabled -Ddvdnav=enabled -Dlibbluray=enabled -Ddvbin=enabled -Dlcms2=enabled -Dlibarchive=enabled -Dlibavdevice=enabled \
     -Drubberband=enabled -Duchardet=enabled -Dzimg=enabled -Dzlib=enabled -Diconv=enabled -Dvector=enabled

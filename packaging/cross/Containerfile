@@ -5,7 +5,7 @@ ARG LLVM=20261215
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils bzip2 zip unzip file patch make gcc libc6-dev nasm pkg-config \
-      python3-pip python3-jinja2 ninja-build cmake gperf autoconf automake libtool gettext autopoint bison flex perl \
+      python3-pip python3-jinja2 ninja-build cmake gperf autoconf automake libtool gettext autopoint bison flex perl nsis \
  && pip3 install --break-system-packages --no-cache-dir "meson==1.13.1"
 # One clang for every target. The macOS SDK comes from outside, see build.sh.
 RUN curl -sSfL -o /tmp/llvm.tar.xz https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM/llvm-mingw-$LLVM-ucrt-ubuntu-22.04-x86_64.tar.xz \

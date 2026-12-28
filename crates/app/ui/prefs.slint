@@ -1,4 +1,4 @@
-import { Look, Words, Bar, Row, Button, Logo } from "parts.slint";
+import { Look, Words, Bar, Row, Button, Logo, News, Notes, Progress } from "parts.slint";
 
 export struct Pref {
     key: string, name: string, help: string,
@@ -23,6 +23,10 @@ export component Preferences inherits Window {
     in property <string> recording;
     // The last page: the version, and what the player is built on.
     in property <bool> about;
+    // The page about newer versions has more than its switch.
+    in property <bool> updates;
+    in property <News> news;
+    callback news-act(string);
     in property <string> version;
     in property <string> parts;
     callback pick-page(int);
@@ -84,6 +88,31 @@ export component Preferences inherits Window {
                         Rectangle { height: 8px; }
                         Text { text: Words.t("Free software under the GNU GPL, version 3. It comes without any warranty."); color: Look.soft; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
                         Text { text: root.parts; color: Look.soft; font-size: 13px; horizontal-alignment: center; wrap: word-wrap; }
+                    }
+                }
+                if root.updates: VerticalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    padding-bottom: 20px;
+                    Rectangle {
+                        height: letter.preferred-height;
+                        border-radius: 12px;
+                        background: Look.panel;
+                        letter := VerticalLayout {
+                            padding: 20px;
+                            spacing: 12px;
+                            Text { text: root.news.line; color: Look.ink; font-size: 20px; font-weight: 600; wrap: word-wrap; }
+                            if root.news.note != "": Text { text: root.news.note; color: Look.soft; wrap: word-wrap; }
+                            if root.news.done >= 0: Progress { done: root.news.done; }
+                            if root.news.notes != "": Notes { text: root.news.notes; most: 230px; }
+                            HorizontalLayout {
+                                alignment: start;
+                                spacing: 10px;
+                                if root.news.button != "": Button { text: root.news.button; main: root.news.act != "stop"; clicked => { root.news-act(root.news.act); } }
+                                if root.news.out && root.news.act != "page": Button { text: Words.t("Release page"); clicked => { root.news-act("page"); } }
+                                if !root.news.out: Button { text: Words.t("All releases"); clicked => { root.news-act("page"); } }
+                            }
+                        }
                     }
                 }
                 if !root.about: area := Flickable {

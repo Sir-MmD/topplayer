@@ -20,21 +20,21 @@ Linux, Windows and macOS. Written in Rust with Slint and libmpv.
 
 ## Download
 
-Version **0.1.0**. Each file holds everything it needs: nothing to install, no codec packs.
+Version **0.1.1**. Each file holds everything it needs, so there are no codec packs or filters to look for.
 
 | | Platform | Processor | Download | Size |
 |:-:|---|---|---|--:|
-| <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | Intel, AMD (x86-64) | [topplayer-0.1.0-linux-x86_64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-linux-x86_64) | 109 MB |
-| <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | ARM64 | [topplayer-0.1.0-linux-aarch64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-linux-aarch64) | 96 MB |
-| <img src="docs/icons/windows.svg" width="24" alt=""> | **Windows 10, 11** | Intel, AMD (x86-64) | [topplayer-0.1.0-windows-x86_64.exe](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-windows-x86_64.exe) | 68 MB |
-| <img src="docs/icons/windows.svg" width="24" alt=""> | **Windows 11** | ARM64 | [topplayer-0.1.0-windows-aarch64.exe](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-windows-aarch64.exe) | 53 MB |
-| <img src="docs/icons/apple.svg" width="24" alt=""> | **macOS 11+** | Apple silicon | [topplayer-0.1.0-macos-aarch64.zip](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-macos-aarch64.zip) | 26 MB |
-| <img src="docs/icons/apple.svg" width="24" alt=""> | **macOS 11+** | Intel | [topplayer-0.1.0-macos-x86_64.zip](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.0/topplayer-0.1.0-macos-x86_64.zip) | 29 MB |
+| <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | Intel, AMD (x86-64) | [topplayer-0.1.1-linux-x86_64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.1/topplayer-0.1.1-linux-x86_64) | 119 MB |
+| <img src="docs/icons/linux.svg" width="24" alt=""> | **Linux** | ARM64 | [topplayer-0.1.1-linux-aarch64](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.1/topplayer-0.1.1-linux-aarch64) | 105 MB |
+| <img src="docs/icons/windows.svg" width="24" alt=""> | **Windows 10, 11** | Intel, AMD (x86-64) | [topplayer-0.1.1-windows-x86_64-setup.exe](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.1/topplayer-0.1.1-windows-x86_64-setup.exe) | 24 MB |
+| <img src="docs/icons/windows.svg" width="24" alt=""> | **Windows 11** | ARM64 | [topplayer-0.1.1-windows-aarch64-setup.exe](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.1/topplayer-0.1.1-windows-aarch64-setup.exe) | 21 MB |
+| <img src="docs/icons/apple.svg" width="24" alt=""> | **macOS 11+** | Apple silicon | [topplayer-0.1.1-macos-aarch64.zip](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.1/topplayer-0.1.1-macos-aarch64.zip) | 29 MB |
+| <img src="docs/icons/apple.svg" width="24" alt=""> | **macOS 11+** | Intel | [topplayer-0.1.1-macos-x86_64.zip](https://github.com/Sir-MmD/topplayer/releases/download/v0.1.1/topplayer-0.1.1-macos-x86_64.zip) | 33 MB |
 
 > [!NOTE]
-> This is the first release. It is developed and tested on Linux x86-64. The Windows x86-64 file was
-> tested in Wine and the Linux ARM64 file in an emulator. The Windows ARM64 and macOS files are built
-> but have not been run yet. Reports from real machines are welcome in the
+> TopPlayer is young. It is developed and tested on Linux x86-64. The Windows x86-64 installer and
+> player were tested in Wine and the Linux ARM64 file in an emulator. The Windows ARM64 and macOS files
+> are built but have not been run yet. Reports from real machines are welcome in the
 > [issues](https://github.com/Sir-MmD/topplayer/issues).
 
 ### First start
@@ -43,18 +43,26 @@ Version **0.1.0**. Each file holds everything it needs: nothing to install, no c
 run it. `--install` adds it to your app menu with its icon, `--uninstall` takes it out again:
 
 ```sh
-chmod +x topplayer-0.1.0-linux-x86_64
-./topplayer-0.1.0-linux-x86_64 --install
+chmod +x topplayer-0.1.1-linux-x86_64
+./topplayer-0.1.1-linux-x86_64 --install
 ```
 
-**Windows** may show a SmartScreen notice, because the file is not signed. Choose *More info*, then
-*Run anyway*.
+**Windows:** the installer lets you choose the folder, the shortcuts, and which file types TopPlayer
+is offered for. It may show a SmartScreen notice first, because it is not signed: choose *More info*,
+then *Run anyway*. The last page can open the Windows settings, where you make it the default player.
 
 **macOS** stops the first start, because the app is not signed by a known developer. Allow it once in
 *System Settings, Privacy & Security, Open Anyway*.
 
 <img src="docs/icons/arch.svg" width="16" alt=""> **Arch Linux**, as a package: clone this repository
 and run `makepkg -si` in `packaging/arch`.
+
+### Updates
+
+TopPlayer asks GitHub for the newest version each time it starts and tells you when there is one.
+*Update now* downloads it, checks it and puts it in place on Windows and Linux; on macOS, and in a
+package, it opens the download page. *Don't show this again* turns the question off, and the *Updates*
+page of the preferences turns it on again or looks right away.
 
 ## Features
 
@@ -78,7 +86,9 @@ and run `makepkg -si` in `packaging/arch`.
 
 ### Playback
 
-- Nearly every video and music format, decoded on the graphics card or the processor
+- Nearly every video and music format, decoded on the graphics card or the processor: from old
+  RealMedia, DivX and tracker music to H.266, AV1, EVC, JPEG XL and Dolby Vision. The
+  [checklist](docs/FEATURES.md#formats) names the few that are missing
 - Seek thumbnails of the exact frame, chapters, bookmarks, resume where you stopped
 - Speed, section repeat, single frames, three adjustable skips, go to a time
 - Several playlists with search, sorting, shuffle and repeat

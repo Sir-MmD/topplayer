@@ -151,22 +151,19 @@ pub fn visual(name: &str) -> Option<&'static str> {
 }
 
 impl App {
-    /// Accept files dragged from other programs.
-    pub fn watch_drops(&self) {
+    /// Notice the pointer wherever it is in the window, and accept files dragged from other programs.
+    pub fn watch_window(&self) {
         use slint::winit_030::EventResult;
+        use winit::event::WindowEvent;
         let Some(ui) = self.ui.upgrade() else { return };
-        #[cfg(target_os = "linux")]
-        {
-            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
-            let display = ui.window().with_winit_window(|w| w.display_handle().map(|d| d.as_raw()).ok()).flatten();
-            if let Some(RawDisplayHandle::Wayland(d)) = display {
-                unsafe { crate::drop::listen(d.display.as_ptr()) };
-                return;
-            }
-        }
         ui.window().on_winit_window_event(|_, event| {
-            use winit::event::WindowEvent;
+            let app = crate::APP.with(|a| a.try_borrow().ok().and_then(|a| a.clone()));
+            let list = || app.as_ref().and_then(|a| a.ui.upgrade()).is_some_and(|ui| ui.get_side_shown());
             match event {
+                WindowEvent::CursorMoved { position, .. } => app.iter().for_each(|a| a.stir(Some((position.x, position.y)))),
+                WindowEvent::MouseInput { .. } => app.iter().for_each(|a| a.stir(None)),
+                // Scrolling or typing in the playlist keeps it open.
+                WindowEvent::MouseWheel { .. } | WindowEvent::KeyboardInput { .. } if list() => app.iter().for_each(|a| a.stir(None)),
                 WindowEvent::HoveredFile(_) => crate::later(|a| a.drag_over(true)),
                 WindowEvent::HoveredFileCancelled => crate::later(|a| a.drag_over(false)),
                 WindowEvent::DroppedFile(path) => {
@@ -180,6 +177,14 @@ impl App {
             }
             EventResult::Propagate
         });
+        #[cfg(target_os = "linux")]
+        {
+            use winit::raw_window_handle::{HasDisplayHandle, RawDisplayHandle};
+            let display = ui.window().with_winit_window(|w| w.display_handle().map(|d| d.as_raw()).ok()).flatten();
+            if let Some(RawDisplayHandle::Wayland(d)) = display {
+                unsafe { crate::drop::listen(d.display.as_ptr()) };
+            }
+        }
     }
 }
 

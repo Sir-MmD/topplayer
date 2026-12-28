@@ -164,7 +164,21 @@ impl App {
             let title = path.split("://").nth(1).and_then(|r| r.split('/').next()).filter(|_| !menu).unwrap_or("");
             return self.run(&["loadfile", &format!("{kind}://{title}")]);
         }
+        if !menu {
+            self.state.borrow_mut().loading = path.to_string();
+        }
         self.run(&["loadfile", &if menu { format!("{kind}://") } else { path.to_string() }]);
+    }
+
+    /// mpv turns files down when it is not quite sure what they are, such as music of old computers.
+    /// Let it take its best guess, once.
+    pub fn load_anyway(&self, error: &str) -> bool {
+        let path = std::mem::take(&mut self.state.borrow_mut().loading);
+        // Anything else would come out as noise.
+        if !crate::lists::is_media(&path) || error != "unrecognized file format" {
+            return false;
+        }
+        self.player.command(&["loadfile", &path, "replace", "-1", "demuxer-lavf-probescore=1"]).is_ok()
     }
 
     /// Show a network folder in the list. Its folders open in place.

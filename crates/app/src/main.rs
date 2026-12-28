@@ -33,11 +33,13 @@ mod subtools;
 mod system;
 mod thumbs;
 mod tools;
+mod update;
 mod video;
 
 use lang::{tr, trf};
+use slint::winit_030::WinitWindowAccessor;
 #[cfg(target_os = "linux")]
-use slint::winit_030::{WinitWindowAccessor, winit};
+use slint::winit_030::winit;
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
@@ -89,6 +91,8 @@ struct State {
     /// Set while a sleep or shut down countdown runs.
     power: Option<(Instant, &'static str)>,
     playing_file: String,
+    /// What mpv was asked to open, until it was tried a second time.
+    loading: String,
     show_facts: bool,
     prompt: Ask,
     awake: Option<system::Awake>,
@@ -103,7 +107,11 @@ struct State {
     burst: bool,
     subtitles_hidden: bool,
     notice_until: Option<Instant>,
+    /// When the pointer last moved, and where to, in pixels of the window.
     last_mouse: Instant,
+    mouse_at: (f64, f64),
+    /// The pointer is hidden, along with the bars that came in over the picture.
+    away: bool,
     /// Where the pointer is, as parts of the picture area.
     pointed: (f32, f32),
     preview: Option<f64>,
@@ -131,6 +139,7 @@ struct App {
     hdr_peak: Cell<Option<u32>>,
     /// The frames are too big to measure their brightness.
     huge: Cell<bool>,
+    update: RefCell<update::Update>,
     /// The user was told that HDR does not work here.
     hdr_refused: Cell<bool>,
 }
@@ -333,6 +342,7 @@ impl App {
                         self.subtools.global::<Words>().set_turn(turn);
                     }
                     self.show_list();
+                    self.show_update();
                 }
                 "on-top" => self.set_on_top(value == "yes"),
                 "compact" => {
@@ -395,6 +405,7 @@ impl App {
         let page = pages[s.page.min(pages.len() - 1)];
         let find = s.search.to_lowercase();
         self.prefs.set_about(page == "About" && find.is_empty());
+        self.prefs.set_updates(page == "Updates" && find.is_empty());
         let blank = Pref { key: "".into(), name: "".into(), help: "".into(), kind: 0, on: false, text: "".into(), number: 0.0, min: 0.0, max: 1.0, picks: ModelRc::default(), picked: -1 };
         let mut rows: Vec<Pref> = options::OPTIONS
             .iter()
@@ -441,6 +452,7 @@ impl App {
         for event in self.player.events() {
             match event {
                 Event::FileLoaded => self.loaded(),
+                Event::EndFile(Some(error)) if self.load_anyway(&error) => {}
                 Event::EndFile(Some(error)) => self.say(trf("Could not play this file: {}", &[&error])),
                 Event::Changed(name) if name == "eof-reached" && self.player.flag("eof-reached") => self.finished(),
                 Event::Shutdown => {
@@ -623,13 +635,51 @@ impl App {
             h.words(&words, video::words);
         }
         ui.set_subtitle(words);
-        let hide: u64 = self.opt("hide-after").parse().unwrap_or(2);
+        self.hide_pointer(&ui);
         let mut s = self.state.borrow_mut();
-        let away = ui.get_full() && ui.get_playing() && !ui.get_show_menu() && hide > 0 && s.last_mouse.elapsed() > Duration::from_secs(hide);
-        ui.set_hide_cursor(away);
         if s.notice_until.is_some_and(|t| t < Instant::now()) {
             s.notice_until = None;
             ui.set_notice("".into());
+        }
+    }
+
+    /// Hide a resting pointer in full screen, and the bars with it.
+    fn hide_pointer(&self, ui: &Main) {
+        let hide: u64 = self.opt("hide-after").parse().unwrap_or(2);
+        let busy = ui.get_show_menu() || ui.get_show_adjust() || !ui.get_prompt().is_empty() || ui.get_news_open();
+        let away = ui.get_full() && ui.get_has_file() && !busy && hide > 0 && self.state.borrow().last_mouse.elapsed() > Duration::from_secs(hide);
+        let was = std::mem::replace(&mut self.state.borrow_mut().away, away);
+        if away == was {
+            return;
+        }
+        // Slint only looks at the pointer's shape while the mouse moves, which is too late here.
+        ui.window().with_winit_window(|w| w.set_cursor_visible(!away));
+        if away {
+            let list = ui.get_side_shown();
+            (ui.set_bottom_shown(false), ui.set_top_shown(false), ui.set_side_shown(false));
+            ui.global::<Tip>().set_text("".into());
+            self.preview(-1.0);
+            if list {
+                ui.invoke_focus_keys();
+            }
+        }
+    }
+
+    /// The person did something with the mouse. `at` is the pointer's place, if that is what changed.
+    pub fn stir(&self, at: Option<(f64, f64)>) {
+        {
+            let Ok(mut s) = self.state.try_borrow_mut() else { return };
+            // Some systems report a move when only the window changed.
+            if at.is_some_and(|at| std::mem::replace(&mut s.mouse_at, at) == at) {
+                return;
+            }
+            s.last_mouse = Instant::now();
+            if !s.away {
+                return;
+            }
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            self.hide_pointer(&ui);
         }
     }
 
@@ -1517,7 +1567,7 @@ impl App {
             return true;
         }
         if name == "Escape" {
-            if ui.get_show_menu() { ui.set_show_menu(false) } else if ui.get_full() { self.action("fullscreen") } else { ui.set_show_adjust(false) }
+            if ui.get_show_menu() { ui.set_show_menu(false) } else if ui.get_news_open() { self.close_news() } else if ui.get_full() { self.action("fullscreen") } else { ui.set_show_adjust(false) }
             return true;
         }
         let id = {
@@ -1600,6 +1650,9 @@ impl App {
             "add-file" => self.add(vec![words[1..].join(" ")]),
             "answer" => self.answered(&words[1..].join(" ")),
             "facts" => println!("{}", self.facts()),
+            "pointer" => println!("pointer = {}, bars = {} {} {}", if self.state.borrow().away { "hidden" } else { "shown" }, ui.get_top_shown(), ui.get_bottom_shown(), ui.get_side_shown()),
+            "update" => println!("update = {}", self.update_text()),
+            "update-act" => self.update_act(words[1]),
             "notice" => println!("notice = {}", ui.get_notice()),
             "sub" => self.subtool(words[1]),
             "sub-lines" => println!("{}", self.lines_text()),
@@ -1720,13 +1773,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         told: Default::default(),
         hdr_peak: Cell::new(None),
         hdr_refused: Cell::new(false),
+        update: Default::default(),
         huge: Cell::new(false),
         player: player.clone(),
         state: RefCell::new(State {
             lists: lists::Lists::load(data.join("playlists.toml")), item: None, soft: false, guess: Default::default(), eyes: None, both_as: Default::default(), per_eye: false, waiting: files,
-            store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), show_facts: false, prompt: Ask::Time, awake: None,
+            store, history, page: 0, search: String::new(), recording: String::new(), played: Vec::new(), power: None, playing_file: String::new(), loading: String::new(), show_facts: false, prompt: Ask::Time, awake: None,
             filter: String::new(), vr: Settings::default(), full_eyes: None, subtitle_depth: 0.0, section: "VR picture".into(), tab: 0, eq: [0.0; 10], drag: None,
-            burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), pointed: (0.0, 0.0), preview: None,
+            burst: false, subtitles_hidden: false, notice_until: None, last_mouse: Instant::now(), mouse_at: (-1.0, -1.0), away: false, pointed: (0.0, 0.0), preview: None,
         }),
         config,
         data,
@@ -1765,12 +1819,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     on!(on_action, |a, name| a.action(&name));
     on!(on_seek, |a, t| a.run(&["seek", &t.to_string(), "absolute"]));
     on!(on_preview, |a, t| a.preview(t));
-    on!(on_mouse_active, |a| {
-        a.state.borrow_mut().last_mouse = Instant::now();
-        if let Some(ui) = a.ui.upgrade() {
-            ui.set_hide_cursor(false)
-        }
-    });
+    // Real mice report through App::watch_window.
+    on!(on_mouse_active, |a| if a.shot_path.is_some() { a.stir(None) });
     on!(on_set_volume, |a, v| {
         a.set("mute", "no");
         a.set("volume", &v.round().to_string())
@@ -1839,6 +1889,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     on!(on_double_clicked, |a| a.action(&a.opt("double-click")));
     on!(on_middle_clicked, |a| a.action(&a.opt("middle-click")));
     on!(on_prompted, |a, text| a.answered(&text));
+    on!(on_news_act, |a, act| a.update_act(&act));
+    on!(on_news_quiet, |a, quiet| a.set_news_quiet(quiet));
+    on!(on_news_close, |a| a.close_news());
     {
         let show = app.clone();
         ui.on_menu_opened(move || show.show_panels());
@@ -1895,6 +1948,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         p.on_done(move || {
             a.prefs.hide().ok();
         });
+        let a = app.clone();
+        p.on_news_act(move |act| a.update_act(&act));
         p.set_version(trf("Version {}", &[env!("CARGO_PKG_VERSION")]).into());
         let part = |name: &str| app.player.get(name).unwrap_or_default();
         p.set_parts(trf("Built on {}, ffmpeg {} and Slint", &[&part("mpv-version"), &part("ffmpeg-version")]).into());
@@ -1955,8 +2010,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         if !files.is_empty() {
                             app.open(files);
                         }
-                        app.watch_drops();
+                        app.watch_window();
                         desktop::show_icon(app.ui.clone());
+                        app.first_look();
                     });
                 }
                 Err(e) => eprintln!("Could not start video output: {e}"),
@@ -2023,6 +2079,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     ui.run()?;
     app.remember();
     app.stay_awake(false);
+    app.finish_update();
     APP.with(|a| a.borrow_mut().take());
     Ok(())
 }

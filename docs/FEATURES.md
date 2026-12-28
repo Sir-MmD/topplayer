@@ -42,6 +42,20 @@
 - [~] HDR films shown as HDR on Wayland (KDE and others with color management), also in VR and 3D.
       Tested with a simulated HDR screen, not yet looked at on a real one
 
+## Formats
+The release files hold ffmpeg 9.1 and the decoders it leaves to others. They were checked with the
+2300 films and sounds in the sample collection of the ffmpeg project. What did not play is named below.
+
+- [x] Video from RealVideo, DivX, WMV and Indeo to H.264, H.265, H.266, AV1, VP9, ProRes, DNxHR, MagicYUV and Cineform
+- [x] MPEG-5 EVC, JPEG XL and JPEG XS; [~] AVS3: no sample to test
+- [x] Dolby Vision profiles 5 and 8 in their right colors, compared with libplacebo's picture. Not in packages, which use the
+      system's mpv: there profile 5 is green. The small pictures over the seek bar have wrong colors for profile 5 everywhere
+- [x] Sound from RealAudio, WMA and ATRAC to AC-3, E-AC-3, DTS, DTS-HD, TrueHD and xHE-AAC
+- [x] Tracker music (MOD) and game music (VGM); [~] their relatives (XM, IT, S3M, SPC, NSF), LC3, and teletext and ARIB captions
+      of television: built in, no samples to test
+- [ ] AC-4, MPEG-H 3D and Eclipsa (IAMF) sound, AVS2, and some rare ones: AMV2, AJPG, some Vivo files, uncompressed DNx and MP4
+      video, and AAC-ELD, xHE-AAC and E-AC-3 inside CAF. Of LCEVC only the normal picture is shown, without its extra detail
+
 ## Audio
 - [x] 10-band equalizer with presets, loudness, night mode, pitch, voice removal, crossfeed, echo
 - [x] Track, device and speaker choice, delay, external sound files, second output, picture for music
@@ -59,6 +73,9 @@
 - [x] Full screen with controls that slide in at the edges, compact mode, always on top, opacity
 - [x] An icon of its own in the taskbar, also without a package (Wayland desktops with `xdg-toplevel-icon`); `--install` adds the single file to the app menu
 - [x] An About page with the version, license and links to the project
+- [x] The pointer and the bars go away in full screen when the mouse rests
+- [x] A notice when a newer version is out, and an Updates page. Linux: the whole way tested with a local server.
+      [~] Windows: the same in Wine
 - [x] Several playlists, sort, search, drag and drop, one window for all files
 - [x] Media keys and desktop controls (MPRIS), remappable keys and mouse actions
 - [x] Themes (the default one has the colors of the logo), accent colors, profiles; English, Turkish, German and Spanish
@@ -66,7 +83,7 @@
 ## Systems
 - [x] Linux on x86-64, as a package or as one file
 - [~] Linux on ARM64, as one file: tested in an emulator, not on a real machine
-- [~] Windows on x86-64 and ARM64, as one file: x86-64 tested in Wine, not on real Windows, and there without online search, translation, network folders, hardware decoding and a headset; ARM64 only built. Without HDR output, audio CDs and TV cards
+- [~] Windows on x86-64 and ARM64, with an installer: x86-64 tested in Wine, not on real Windows, and there without online search, translation, network folders, hardware decoding and a headset; ARM64 only built. Without HDR output, audio CDs and TV cards
 - [~] macOS 11 or newer on Apple and Intel processors, as an app: built, never started on a Mac. Without VR headset, HDR output, audio CDs and TV cards
 
 ## Not planned

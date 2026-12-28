@@ -1,0 +1,241 @@
+Show Dolby Vision films without a compatible base picture (profile 5) in their right colors.
+mpv does this only in its vo_gpu_next, which cannot draw into another program.
+
+--- a/video/out/gpu/video.c
++++ b/video/out/gpu/video.c
+@@ -142,6 +142,12 @@
+     struct mp_image *mpi;
+ };
+ 
++// 8 pieces, 6 texels of MMR weights for each of them, 2 of pivots, 1 for the range
++#define DOVI_MMR 8
++#define DOVI_PIVOTS (DOVI_MMR + 8 * 6)
++#define DOVI_RANGE (DOVI_PIVOTS + 2)
++#define DOVI_TEXELS (DOVI_RANGE + 1)
++
+ struct gl_video {
+     struct ra *ra;
+ 
+@@ -167,6 +173,10 @@
+ 
+     struct ra_tex *dither_texture;
+ 
++    // Dolby Vision reshaping, one row per component. See dovi_upload().
++    struct ra_tex *dovi_texture;
++    float dovi_table[3][DOVI_TEXELS][4];
++
+     struct mp_image_params real_image_params;   // configured format
+     struct mp_image_params image_params;        // texture format (mind hwdec case)
+     struct mp_image_params target_params;       // target format
+@@ -583,6 +593,7 @@
+ static void get_scale_factors(struct gl_video *p, bool transpose_rot, double xy[2]);
+ static void gl_video_setup_hooks(struct gl_video *p);
+ static void gl_video_update_options(struct gl_video *p);
++static bool dovi_supported(struct gl_video *p);
+ 
+ #define GLSL(x) gl_sc_add(p->sc, #x "\n");
+ #define GLSLF(...) gl_sc_addf(p->sc, __VA_ARGS__)
+@@ -662,6 +673,7 @@
+         uninit_scaler(p, &p->scaler[n]);
+ 
+     ra_tex_free(p->ra, &p->dither_texture);
++    ra_tex_free(p->ra, &p->dovi_texture);
+ 
+     for (int n = 0; n < 4; n++) {
+         ra_tex_free(p->ra, &p->merge_tex[n]);
+@@ -1009,7 +1021,8 @@
+     }
+     p->color_swizzle[4] = '\0';
+ 
+-    mp_image_params_restore_dovi_mapping(&p->image_params);
++    if (!dovi_supported(p))
++        mp_image_params_restore_dovi_mapping(&p->image_params);
+     mp_image_params_guess_csp(&p->image_params);
+ 
+     av_lfg_init(&p->lfg, 1);
+@@ -2550,6 +2563,165 @@
+ }
+ 
+ // yuv conversion, and any other conversions before main up/down-scaling
++// Put the reshaping curves of a frame into a texture. They change with every
++// scene, which rules out constants in the shader.
++static bool dovi_upload(struct gl_video *p, const struct pl_dovi_metadata *dovi)
++{
++    float table[3][DOVI_TEXELS][4] = {0};
++    for (int c = 0; c < 3; c++) {
++        const struct pl_reshape_data *comp = &dovi->comp[c];
++        int pieces = MPCLAMP(comp->num_pivots - 1, 0, 8);
++        float *range = table[c][DOVI_RANGE];
++        range[0] = pieces ? comp->pivots[0] : 0;
++        range[1] = pieces ? comp->pivots[pieces] : 1;
++        if (!pieces)
++            table[c][0][1] = 1; // unchanged
++        for (int i = 0; i < 8; i++)
++            table[c][DOVI_PIVOTS + i / 4][i % 4] = i + 1 < pieces ? comp->pivots[i + 1] : 1e9f;
++        for (int i = 0; i < pieces; i++) {
++            float *piece = table[c][i];
++            if (comp->method[i] == 0) {
++                for (int k = 0; k < 3; k++)
++                    piece[k] = comp->poly_coeffs[i][k];
++                continue;
++            }
++            int order = MPCLAMP(comp->mmr_order[i], 1, 3);
++            int at = DOVI_MMR + i * 6;
++            piece[0] = comp->mmr_constant[i];
++            piece[1] = at;
++            piece[3] = order; // 0 stands for a polynomial
++            for (int j = 0; j < order; j++) {
++                for (int k = 0; k < 3; k++)
++                    table[c][at + j * 2][k] = comp->mmr_coeffs[i][j][k];
++                for (int k = 0; k < 4; k++)
++                    table[c][at + j * 2 + 1][k] = comp->mmr_coeffs[i][j][3 + k];
++            }
++        }
++    }
++
++    if (p->dovi_texture && memcmp(table, p->dovi_table, sizeof(table)) == 0)
++        return true;
++
++    if (!p->dovi_texture) {
++        struct ra_tex_params params = {
++            .dimensions = 2,
++            .w = DOVI_TEXELS,
++            .h = 3,
++            .d = 1,
++            .format = ra_find_named_format(p->ra, "rgba32f"),
++            .render_src = true,
++            .host_mutable = true,
++        };
++        p->dovi_texture = ra_tex_create(p->ra, &params);
++        if (!p->dovi_texture)
++            return false;
++    }
++
++    struct ra_tex_upload_params upload = {
++        .tex = p->dovi_texture,
++        .src = table,
++        .invalidate = true,
++        .stride = sizeof(table[0]),
++    };
++    if (!p->ra->fns->tex_upload(p->ra, &upload)) {
++        ra_tex_free(p->ra, &p->dovi_texture);
++        return false;
++    }
++    memcpy(p->dovi_table, table, sizeof(table));
++    return true;
++}
++
++static bool dovi_supported(struct gl_video *p)
++{
++    return p->ra->glsl_version >= 130 && ra_find_named_format(p->ra, "rgba32f");
++}
++
++// Dolby Vision to BT.2020 with the PQ curve. This follows libplacebo's
++// pl_shader_dovi_reshape() and pl_shader_decode_color().
++static bool pass_convert_dovi(struct gl_video *p, struct mp_csp_params *cparams)
++{
++    struct gl_shader_cache *sc = p->sc;
++    struct mp_image *mpi = p->image.mpi;
++    const struct pl_dovi_metadata *dovi = mpi ? mpi->params.repr.dovi : NULL;
++    if (p->image_params.repr.sys != PL_COLOR_SYSTEM_DOLBYVISION || !dovi ||
++        !dovi_upload(p, dovi))
++        return false;
++
++    pass_describe(p, "Dolby Vision");
++
++    gl_sc_uniform_texture(sc, "dovi_curves", p->dovi_texture);
++    GLSLHF("#define dovi_at(x, c) texelFetch(dovi_curves, ivec2(x, c), 0)\n");
++    GLSLHF("float dovi_reshape(vec3 sig, float s, int c) {\n"
++           "    vec4 low = dovi_at(%d, c), high = dovi_at(%d, c);\n"
++           "    int piece = int(dot(step(low, vec4(s)) + step(high, vec4(s)), vec4(1.0)) + 0.5);\n"
++           "    vec4 co = dovi_at(piece, c);\n"
++           "    if (co.w < 0.5)\n"
++           "        return (co.z * s + co.y) * s + co.x;\n"
++           "    int at = int(co.y + 0.5);\n"
++           "    vec4 x;\n"
++           "    x.xyz = sig.xxy * sig.yzz;\n"
++           "    x.w = x.x * sig.z;\n"
++           "    float r = co.x + dot(dovi_at(at, c).xyz, sig) + dot(dovi_at(at + 1, c), x);\n"
++           "    if (co.w > 1.5)\n"
++           "        r += dot(dovi_at(at + 2, c).xyz, sig * sig) + dot(dovi_at(at + 3, c), x * x);\n"
++           "    if (co.w > 2.5)\n"
++           "        r += dot(dovi_at(at + 4, c).xyz, sig * sig * sig) + dot(dovi_at(at + 5, c), x * x * x);\n"
++           "    return r;\n"
++           "}\n", DOVI_PIVOTS, DOVI_PIVOTS + 1);
++
++    // The curves want the sample code divided by 2^bits. See mp_get_csp_mul()
++    // for what the planes were multiplied with.
++    float scale = p->ra_format.component_type == RA_CTYPE_FLOAT ? 1.0 : 255.0 / 256.0;
++    GLSLF("vec3 sig = color.rgb * vec3(%f);\n", scale);
++    GLSLF("vec2 range0 = dovi_at(%d, 0).xy, range1 = dovi_at(%d, 1).xy, range2 = dovi_at(%d, 2).xy;\n",
++          DOVI_RANGE, DOVI_RANGE, DOVI_RANGE);
++    GLSL(sig = clamp(sig, vec3(range0.x, range1.x, range2.x), vec3(range0.y, range1.y, range2.y));)
++    GLSL(color.rgb = vec3(dovi_reshape(sig, sig.x, 0), dovi_reshape(sig, sig.y, 1), dovi_reshape(sig, sig.z, 2));)
++
++    float offset[3] = {dovi->nonlinear_offset[0], dovi->nonlinear_offset[1], dovi->nonlinear_offset[2]};
++    struct pl_matrix3x3 to_lms = dovi->nonlinear;
++    gl_sc_uniform_vec3(sc, "dovi_offset", offset);
++    gl_sc_uniform_mat3(sc, "dovi_to_lms", true, &to_lms.m[0][0]);
++    GLSL(color.rgb = dovi_to_lms * (color.rgb - dovi_offset);)
++
++    // The curve leads to linear light and back, with 1.0 for 10000 nits.
++    struct pl_matrix3x3 to_rgb = {{
++        { 3.06441879, -2.16597676,  0.10155818},
++        {-0.65612108,  1.78554118, -0.12943749},
++        { 0.01736321, -0.04725154,  1.03004253},
++    }};
++    pl_matrix3x3_mul(&to_rgb, &dovi->linear);
++    gl_sc_uniform_mat3(sc, "dovi_to_rgb", true, &to_rgb.m[0][0]);
++    static const float m1 = 2610. / 16384, m2 = 2523. / 4096 * 128,
++                       c1 = 3424. / 4096, c2 = 2413. / 4096 * 32, c3 = 2392. / 4096 * 32;
++    GLSLF("color.rgb = pow(clamp(color.rgb, 0.0, 1.0), vec3(1.0/%f));\n", m2);
++    GLSLF("color.rgb = max(color.rgb - vec3(%f), 0.0) / (vec3(%f) - vec3(%f) * color.rgb);\n", c1, c2, c3);
++    GLSLF("color.rgb = dovi_to_rgb * pow(color.rgb, vec3(1.0/%f));\n", m1);
++    GLSLF("color.rgb = pow(max(color.rgb, 0.0), vec3(%f));\n", m1);
++    GLSLF("color.rgb = (vec3(%f) + vec3(%f) * color.rgb) / (vec3(1.0) + vec3(%f) * color.rgb);\n", c1, c2, c3);
++    GLSLF("color.rgb = pow(color.rgb, vec3(%f));\n", m2);
++
++    // Brightness, contrast, hue and saturation, as they act on other films:
++    // what the controls change between two conversions from BT.2020.
++    struct mp_csp_params plain = MP_CSP_PARAMS_DEFAULTS;
++    cparams->repr.sys = plain.repr.sys = PL_COLOR_SYSTEM_BT_2020_NC;
++    cparams->repr.levels = plain.repr.levels = PL_COLOR_LEVELS_FULL;
++    plain.levels_out = cparams->levels_out;
++    plain.input_bits = plain.texture_bits = 0;
++    struct pl_transform3x3 before = {0}, after = {0};
++    mp_get_csp_matrix(&plain, &before);
++    mp_get_csp_matrix(cparams, &after);
++    pl_transform3x3_invert(&before);
++    pl_matrix3x3_apply(&after.mat, before.c);
++    for (int i = 0; i < 3; i++)
++        after.c[i] += before.c[i];
++    pl_matrix3x3_mul(&after.mat, &before.mat);
++    gl_sc_uniform_mat3(sc, "dovi_controls", true, &after.mat.m[0][0]);
++    gl_sc_uniform_vec3(sc, "dovi_controls_c", after.c);
++    GLSL(color.rgb = dovi_controls * color.rgb + dovi_controls_c;)
++    return true;
++}
++
+ static void pass_convert_yuv(struct gl_video *p)
+ {
+     struct gl_shader_cache *sc = p->sc;
+@@ -2575,12 +2747,14 @@
+ 
+     // Conversion to RGB. For RGB itself, this still applies e.g. brightness
+     // and contrast controls, or expansion of e.g. LSB-packed 10 bit data.
+-    struct pl_transform3x3 m = {0};
+-    mp_get_csp_matrix(&cparams, &m);
+-    gl_sc_uniform_mat3(sc, "colormatrix", true, &m.mat.m[0][0]);
+-    gl_sc_uniform_vec3(sc, "colormatrix_c", m.c);
++    if (!pass_convert_dovi(p, &cparams)) {
++        struct pl_transform3x3 m = {0};
++        mp_get_csp_matrix(&cparams, &m);
++        gl_sc_uniform_mat3(sc, "colormatrix", true, &m.mat.m[0][0]);
++        gl_sc_uniform_vec3(sc, "colormatrix_c", m.c);
+ 
+-    GLSL(color.rgb = mat3(colormatrix) * color.rgb + colormatrix_c;)
++        GLSL(color.rgb = mat3(colormatrix) * color.rgb + colormatrix_c;)
++    }
+ 
+     if (cparams.repr.sys == PL_COLOR_SYSTEM_XYZ)
+         pass_delinearize(p->sc, p->image_params.color.transfer);

@@ -13,3 +13,14 @@ libdisplay-info.tar.xz 6ae77cd937f9cf7d1321d35c116062c4911e8447010a6a713ac4286f7
 hwdata.tar.gz e9ff93b9807cc014ed8f7f5cb5dc2c31e714058c82ddc59b7355f5c57c9b759e https://github.com/vcrhonek/hwdata/archive/refs/tags/v0.401.tar.gz
 libxml2.tar.xz a2c9ae7b770da34860050c309f903221c67830c86e4a7e760692b803df95143a https://download.gnome.org/sources/libxml2/2.13/libxml2-2.13.9.tar.xz
 fontconfig.tar.xz 95013637eff5f81d4871dd16cd098c273264c16d0f9f0b27cc43b81b2794bee3 https://gitlab.freedesktop.org/api/v4/projects/890/packages/generic/fontconfig/2.18.4/fontconfig-2.18.4.tar.xz
+highway.tar.gz 36f672ab48ddb3c8555e9e89e16fe400cd7d16c6eb455a1a3d0c146a63ababdc https://github.com/google/highway/releases/download/1.4.0/highway-1.4.0.tar.gz
+brotli.tar.gz 98d35d11a78dc453aebb7d10c3748f3f73ff78c8267c0dc697b8631f67bf7e8f https://github.com/google/brotli/archive/refs/tags/v1.2.1.tar.gz
+libjxl.tar.gz 24d18c9af2d1f5a17730b3f8d3f70a5c16e5ac303f5d9d5fe9dc00cf7ca82af2 https://github.com/libjxl/libjxl/archive/refs/tags/v0.13.0.tar.gz
+liblc3.tar.gz 276752ff54ce6a77d54ec133397b9d7e71f90caf3d9afa32d8b0e891b8ecb8af https://github.com/google/liblc3/archive/refs/tags/v1.1.3.tar.gz
+xevd.tar.gz 258d626fbb6c7ea1677b4fb0ffed3eaca2ec312810d6a76f67359fdc16068472 https://github.com/mpeg5/xevd/archive/refs/tags/v0.8.0.tar.gz
+uavs3d.tar.gz faa1f1f82badc0603d9944bb5af7b961dd42236e2c3a7aa8fcfc080bbeb5b157 https://github.com/uavs3/uavs3d/archive/refs/tags/1.2.tar.gz
+libaribcaption.tar.gz 649b50bde99272b97c66af2a8400163e2f84eae072d252daa26baaaf0866a1c2 https://github.com/xqq/libaribcaption/archive/refs/tags/v1.1.2.tar.gz
+zvbi.tar.gz e993da38cd10519e0f04b9b2d7ea39893078cc17459684b4fa01d8d19fff883a https://github.com/zapping-vbi/zvbi/archive/refs/tags/v0.2.47.tar.gz
+gme.tar.gz 26cc300d0259b694fa228502a51e5cda9c9897d6a82389fb93ce7a261511708d https://github.com/libgme/game-music-emu/archive/refs/tags/0.6.6.tar.gz
+openmpt.tar.gz 8cb9e1952fa7dc362a31cce97a6c4586de22edf042de427121a8d4919d77e724 https://lib.openmpt.org/files/libopenmpt/src/libopenmpt-0.8.11+release.autotools.tar.gz
+svtjpegxs.tar.gz ae04de9afe2c086a15da85ff7473ec1db127c380081c11c8860f958e8454f0ff https://github.com/OpenVisualCloud/SVT-JPEG-XS/archive/refs/tags/v0.10.0.tar.gz

@@ -90,26 +90,24 @@ with_meson() { # NAME FILE OPTIONS...
     ninja -C out
     meson install -C out --no-rebuild
 }
-with_cmake() { # NAME FILE OPTIONS...
-    local name=$1 file=$2; shift 2
-    unpack "$name" "$file"
+here_cmake() { # OPTIONS...: build the current folder
     cmake -S . -B out -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$root" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_SYSTEM_NAME=$cmake_system -DCMAKE_SYSTEM_PROCESSOR=$cpu \
-        -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX -DCMAKE_RC_COMPILER=$arch-w64-mingw32-windres -DCMAKE_AR=$(which $AR) -DCMAKE_RANLIB=$(which $RANLIB) \
+        -DCMAKE_C_COMPILER=$CC -DCMAKE_CXX_COMPILER=$CXX -DCMAKE_RC_COMPILER=$arch-w64-mingw32-windres -DCMAKE_AR=$(which $AR) -DCMAKE_RANLIB=$(which $RANLIB) -DPKG_CONFIG_EXECUTABLE="$(which $pc)" \
         -DCMAKE_C_FLAGS="$flags" -DCMAKE_CXX_FLAGS="$flags" ${sdk:+-DCMAKE_OSX_SYSROOT=$sdk -DCMAKE_OSX_ARCHITECTURES=$cpu} \
         -DCMAKE_FIND_ROOT_PATH="$root" -DCMAKE_FIND_ROOT_PATH_MODE_PROGRAM=NEVER -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=ONLY -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=ONLY -DCMAKE_POLICY_VERSION_MINIMUM=3.5 -DBUILD_SHARED_LIBS=OFF "$@"
     ninja -C out
     cmake --install out
 }
-with_configure() { # NAME FILE OPTIONS...
-    local name=$1 file=$2; shift 2
-    unpack "$name" "$file"
+with_cmake() { local name=$1 file=$2; shift 2; unpack "$name" "$file"; here_cmake "$@"; } # NAME FILE OPTIONS...
+here_configure() { # OPTIONS...: build the current folder
     # Old packages have not heard of these processors yet.
     find . -name config.sub -exec cp /usr/share/misc/config.sub {} \; -o -name config.guess -exec cp /usr/share/misc/config.guess {} \;
     ./configure --host=$host --prefix="$root" --disable-shared --enable-static CC=$CC CXX=$CXX AR=$AR RANLIB=$RANLIB NM=$NM STRIP=$STRIP PKG_CONFIG="$pc" \
         CFLAGS="$flags -std=gnu17 -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=incompatible-function-pointer-types" CPPFLAGS="-I$root/include" LDFLAGS="-L$root/lib" "$@"
-    make -j"$(nproc)"
+    make -j"${jobs:-$(nproc)}"
     make install
 }
+with_configure() { local name=$1 file=$2; shift 2; unpack "$name" "$file"; here_configure "$@"; } # NAME FILE OPTIONS...
 describe() { # NAME VERSION LIBS: for packages that come without this file
     printf 'Name: %s\nDescription: %s\nVersion: %s\nLibs: -L%s/lib %s\nCflags: -I%s/include\n' "$1" "$1" "$2" "$root" "$3" "$root" > "$root/lib/pkgconfig/$1.pc"
 }
@@ -178,8 +176,13 @@ if [ $system = windows ]; then
     once openxr with_cmake openxr openxr.tar.gz -DBUILD_API_LAYERS=OFF -DBUILD_TESTS=OFF -DDYNAMIC_LOADER=OFF -DBUILD_WITH_SYSTEM_JSONCPP=OFF -DBUILD_CONFORMANCE_TESTS=OFF -DCMAKE_CXX_FLAGS="$flags -include iterator"
 fi
 
+prefix=$root pc_prefix=$root
+. /repo/packaging/decoders.sh
+
 codecs() {
     unpack ffmpeg ffmpeg.tar.xz
+    # clang brings another C++ library than the one it asks for.
+    sed -i 's/-lstdc++/-lc++/g' configure
     # libbluray has a function of the same name.
     sed -i 's/\bdec_init\b/tool_dec_init/g' fftools/*.c fftools/*.h
     local own
@@ -192,7 +195,7 @@ codecs() {
         --extra-cflags="$flags -I$root/include" --extra-ldflags="-L$root/lib" --extra-libs="-liconv -lc++ ${runtime:-}" \
         --enable-static --disable-shared --disable-debug --disable-doc --disable-ffplay --enable-gpl --enable-version3 --disable-autodetect \
         --enable-iconv --enable-zlib --enable-bzlib --enable-lzma --enable-libxml2 --enable-libdav1d --enable-libaom --enable-libx264 --enable-libmp3lame --enable-libwebp --enable-libzimg \
-        --enable-libass --enable-libfreetype --enable-libharfbuzz --enable-libfribidi --enable-libbluray \
+        --enable-libass --enable-libfreetype --enable-libharfbuzz --enable-libfribidi --enable-libbluray $more_decoders \
         || { tail -30 ffbuild/config.log; exit 1; }
     # The player hands over the arguments itself. Do not read the command line of the process again.
     sed -i 's/HAVE_COMMANDLINETOARGVW 1/HAVE_COMMANDLINETOARGVW 0/' config.h
@@ -221,6 +224,7 @@ fi
 if [ $system = macos ]; then export MACOS_SDK=$sdk MACOS_SDK_VERSION=$(basename "$(realpath "$sdk")" | grep -oE '[0-9]+(\.[0-9]+)*'); fi
 # One of its filters uses this file, which it only builds together with its own Direct3D output.
 patch_mpv() {
+    patch -p1 < /repo/packaging/mpv-dolby-vision.patch
     if [ $system = macos ]; then
         # It looks for a static iconv only. On a Mac that library is part of the system.
         sed -i "s/^iconv = dependency('iconv'.*/iconv = declare_dependency(link_args: '-liconv')/" meson.build
@@ -269,9 +273,9 @@ cargo test --locked --release --target $target -p topplayer --no-run 2>&1 | grep
 
 done_dir=$CARGO_TARGET_DIR/$target/release
 if [ $system = windows ]; then
-    $arch-w64-mingw32-strip -o $out/$name.exe $done_dir/topplayer.exe
-    llvm-readobj --coff-imports $out/$name.exe | sed -n 's/^  Name: //p' | sort -fu > $build/needs.txt
-    if grep -viE '^(api-ms-win-.*|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|ntdll|bcrypt.*|crypt32|ncrypt|secur32|ws2_32|opengl32|imm32|dwmapi|uxtheme|winmm|shlwapi|version|setupapi|cfgmgr32|hid|xinput.*|dwrite|d3d9|d3d11|dxgi|dxva2|avrt|mf.*|evr|psapi|avicap32|avifil32|comctl32|comdlg32|propsys|powrprof|iphlpapi|userenv|rpcrt4|normaliz|usp10|runtimeobject|combase|uiautomationcore|bcryptprimitives|strmiids|vfw32|pathcch|ucrtbase)\.dll$' $build/needs.txt; then
+    $arch-w64-mingw32-strip -o $build/topplayer.exe $done_dir/topplayer.exe
+    llvm-readobj --coff-imports $build/topplayer.exe | sed -n 's/^  Name: //p' | sort -fu > $build/needs.txt
+    if grep -viE '^(api-ms-win-.*|kernel32|user32|gdi32|advapi32|shell32|ole32|oleaut32|ntdll|bcrypt.*|crypt32|ncrypt|secur32|ws2_32|opengl32|imm32|dwmapi|uxtheme|winmm|shlwapi|version|setupapi|cfgmgr32|hid|xinput.*|dwrite|d2d1|d3d9|d3d11|dxgi|dxva2|avrt|mf.*|evr|psapi|avicap32|avifil32|comctl32|comdlg32|propsys|powrprof|iphlpapi|userenv|rpcrt4|normaliz|usp10|runtimeobject|combase|uiautomationcore|bcryptprimitives|strmiids|vfw32|pathcch|ucrtbase)\.dll$' $build/needs.txt; then
         echo "The file above is not part of Windows, and should be inside." >&2
         exit 1
     fi
@@ -304,3 +308,8 @@ fi
     printf '\n\n==== lua ====\n\n'; sed -n '/Copyright (C)/,$p' "$build/lua/src/lua.h"
     printf '\n\n==== zlib ====\n\n'; sed -n '1,30p' "$build/zlib/zlib.h"
 } > $out/topplayer-$version-$system-licenses.txt
+if [ $system = windows ]; then
+    bash /repo/packaging/windows/types.sh > $build/types.nsh
+    makensis -V2 -WX -INPUTCHARSET UTF8 -DVERSION=$version -DNUMBERS="${version//[^0-9.]/}.0" -DARCH=$arch -DPROGRAM=$build/topplayer.exe -DLICENSES=$out/topplayer-$version-$system-licenses.txt \
+        -DTYPES=$build/types.nsh -DOUT=$out/$name-setup.exe /repo/packaging/windows/installer.nsi
+fi

@@ -184,6 +184,63 @@ export component Button inherits Rectangle {
     label := Text { text: root.text; color: root.main ? Look.on-accent : Look.ink; font-weight: 600; }
 }
 
+// A box to tick, with its text.
+export component Tick inherits Rectangle {
+    in property <string> text;
+    in property <bool> on;
+    callback toggled();
+    height: 28px;
+    min-width: words.preferred-width + 30px;
+    accessible-role: checkbox;
+    accessible-label: text;
+    accessible-checkable: true;
+    accessible-checked: on;
+    accessible-action-default => { root.toggled(); }
+    touch := TouchArea { clicked => { root.toggled(); } }
+    Rectangle {
+        x: 0;
+        width: 20px;
+        height: 20px;
+        border-radius: 5px;
+        border-width: 2px;
+        border-color: root.on ? Look.active : touch.has-hover ? Look.soft : Look.line;
+        background: root.on ? Look.active : Look.ground;
+        if root.on: Path { width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10; stroke: Look.on-accent; stroke-width: 2.5px; commands: "M 1 5 L 4.5 8.5 L 11 1.5"; }
+    }
+    words := Text { x: 30px; text: root.text; color: Look.ink; vertical-alignment: center; }
+}
+
+// What there is to say about a newer version. `act` is what `button` does, and `done` is negative
+// when nothing is being downloaded.
+export struct News { line: string, note: string, notes: string, act: string, button: string, done: float, out: bool }
+
+export component Progress inherits Rectangle {
+    in property <float> done;
+    height: 6px;
+    border-radius: 3px;
+    background: Look.line;
+    accessible-role: progress-indicator;
+    accessible-value: round(done * 100);
+    Rectangle { x: 0; width: parent.width * clamp(root.done, 0, 1); height: 100%; border-radius: 3px; background: Look.active; }
+}
+
+// The text of a release, scrolling when it is long.
+export component Notes inherits Rectangle {
+    in property <string> text;
+    in property <length> most: 170px;
+    height: min(most, words.preferred-height + 20px);
+    border-radius: 9px;
+    background: Look.ground;
+    area := Flickable {
+        x: 12px;
+        y: 10px;
+        width: parent.width - 24px;
+        height: parent.height - 20px;
+        content-height: words.preferred-height;
+        words := Text { width: area.width; text: root.text; color: Look.soft; font-size: 14px; wrap: word-wrap; }
+    }
+}
+
 export component Field inherits Rectangle {
     in-out property <string> text <=> input.text;
     in property <string> hint;

@@ -17,7 +17,7 @@ Keywords=film;movie;music;subtitles;VR;3D;360;stereoscopic;
 StartupWMClass=topplayer
 StartupNotify=true
 Actions=new-window;
-MimeType=video/x-matroska;video/mp4;video/webm;video/x-msvideo;video/vnd.avi;video/quicktime;video/mp2t;video/x-ms-wmv;video/x-flv;video/mpeg;video/ogg;video/3gpp;video/x-m4v;audio/mpeg;audio/flac;audio/ogg;audio/opus;audio/mp4;audio/x-wav;audio/vnd.wave;audio/aac;audio/x-ape;audio/x-wavpack;audio/x-mpegurl;application/vnd.apple.mpegurl;x-content/video-dvd;x-content/video-bluray;
+MimeType=video/x-matroska;video/mp4;video/webm;video/x-msvideo;video/vnd.avi;video/quicktime;video/mp2t;video/x-ms-wmv;video/x-flv;video/mpeg;video/ogg;video/3gpp;video/x-m4v;audio/mpeg;audio/flac;audio/ogg;audio/opus;audio/mp4;audio/x-wav;audio/vnd.wave;audio/aac;audio/x-ape;audio/x-wavpack;audio/x-mpegurl;application/vnd.rn-realmedia;application/vnd.rn-realmedia-vbr;video/x-ms-asf;application/vnd.ms-asf;video/3gpp2;video/x-ogm+ogg;video/x-theora+ogg;video/dv;application/mxf;video/x-matroska-3d;video/x-flic;video/vnd.vivo;audio/x-matroska;audio/webm;audio/ac3;audio/eac3;audio/vnd.dts;audio/vnd.dts.hd;audio/x-ms-wma;audio/x-aiff;audio/aiff;audio/AMR;audio/AMR-WB;audio/x-tta;audio/x-musepack;audio/x-speex;audio/x-dsf;audio/x-dff;audio/basic;audio/mp2;audio/x-m4b;audio/x-mod;audio/x-xm;audio/x-it;audio/x-s3m;audio/x-scpls;audio/vnd.rn-realaudio;application/vnd.apple.mpegurl;x-content/video-dvd;x-content/video-bluray;
 
 [Desktop Action new-window]
 Name=New window

@@ -1,0 +1,5 @@
+# File endings of media, for folders and for the Windows installer.
+video mkv mk3d mp4 m4v mov qt webm avi divx wmv asf flv f4v ts m2ts mts m2t trp tp mpg mpeg mpe m1v m2v mpv vob evo ogv ogm ogx 3gp 3g2 rm rmvb mxf gxf dv dif wtv dvr-ms nut ivf obu amv mjpeg mjpg mj2 y4m insv 264 h264 avc 265 h265 hevc 266 h266 vvc evc mvc avs3 av1 vc1 bik bk2 smk roq fli flc nsv vivo lrv cdxl
+music mp3 flac opus ogg oga spx m4a m4b m4r aac wav w64 bwf wma ape wv tta tak aiff aif aifc caf au ac3 eac3 ec3 dts dtshd dtsma truehd thd mlp mka weba mp2 mp1 mpa mpc mpp amr awb ra dsf dff gsm voc shn dss adp adx hca at3 aa3 oma lc3 mod xm it s3m mptm mtm med okt stm ult 669 far amf dsm umx spc nsf nsfe vgm vgz gbs hes kss sap ay gym
+list m3u m3u8 pls
+disc iso

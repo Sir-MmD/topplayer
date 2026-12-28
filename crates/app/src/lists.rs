@@ -4,9 +4,8 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
-const MEDIA: &[&str] = &[
-    "mkv", "mp4", "webm", "avi", "mov", "m4v", "ts", "m2ts", "mts", "wmv", "flv", "mpg", "mpeg", "vob", "ogv", "3gp", "insv", "264", "h264", "mvc", "iso", "mp3", "flac", "opus", "ogg", "m4a", "wav", "aac", "ape", "wv",
-];
+/// Kinds of files and their endings, one kind on each line.
+const MEDIA: &str = include_str!("../media.txt");
 
 #[derive(Clone, Default, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -185,7 +184,8 @@ pub fn natural(a: &str, b: &str) -> Ordering {
 }
 
 pub fn is_media(name: &str) -> bool {
-    Path::new(name).extension().is_some_and(|e| MEDIA.contains(&e.to_string_lossy().to_lowercase().as_str()))
+    let Some(ending) = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()) else { return false };
+    MEDIA.lines().filter(|l| !l.starts_with(['#', ' ']) && !l.starts_with("list")).any(|l| l.split(' ').skip(1).any(|e| e == ending))
 }
 
 /// Entries for a path: the file, everything playable in a folder, or the contents of a playlist.
@@ -274,6 +274,12 @@ mod tests {
     }
     fn paths(l: &Lists) -> Vec<&str> {
         l.entries().iter().map(|e| e.path.as_str()).collect()
+    }
+
+    #[test]
+    fn knows_media_files() {
+        assert!(["a.mkv", "B.RMVB", "c.d.dts", "/x/e.S3M", "f.dvr-ms", "disc.iso"].iter().all(|n| is_media(n)));
+        assert!(!["a.txt", "video", "a.m3u", "music", "a.srt", "endings", ".mkv", "a."].iter().any(|n| is_media(n)));
     }
 
     #[test]

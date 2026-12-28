@@ -6,7 +6,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates curl git xz-utils bzip2 file patch \
       build-essential crossbuild-essential-arm64 nasm pkg-config python3-pip python3-jinja2 ninja-build cmake qemu-user-static mmdebstrap gperf \
- && pip3 install --no-cache-dir "meson==1.13.1"
+      autoconf automake libtool gettext autopoint \
+ && pip3 install --no-cache-dir "meson==1.13.1" "cmake==3.31.6"
 # One folder per processor with the libraries to link, unpacked but never run.
 RUN set -e; mkdir -p /sysroot; for arch in amd64 arm64; do \
       if [ $arch = amd64 ]; then from=http://archive.ubuntu.com/ubuntu; else from=http://ports.ubuntu.com/ubuntu-ports; fi; \

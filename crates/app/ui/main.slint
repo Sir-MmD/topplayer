@@ -1,8 +1,8 @@
 import { ListView } from "std-widgets.slint";
-import { Look, Logo, Words, Tip, IconButton, Bar, Row, Button } from "parts.slint";
+import { Look, Logo, Words, Tip, IconButton, Bar, Row, Button, Tick, News, Notes, Progress } from "parts.slint";
 import { Preferences, Pref } from "prefs.slint";
 import { Subtitles, SubLine, SubFound } from "subs.slint";
-export { Preferences, Pref, Subtitles, SubLine, SubFound, Look, Words, Tip }
+export { Preferences, Pref, Subtitles, SubLine, SubFound, Look, Words, Tip, News }
 import "../fonts/Barlow-Regular.ttf";
 import "../fonts/Barlow-Medium.ttf";
 import "../fonts/Barlow-SemiBold.ttf";
@@ -59,6 +59,13 @@ export component Main inherits Window {
     in property <string> facts;
     in-out property <string> prompt;
     callback prompted(string);
+    // A newer version is out.
+    in property <News> news;
+    in-out property <bool> news-open;
+    property <bool> news-silent;
+    callback news-act(string);
+    callback news-quiet(bool);
+    callback news-close();
     callback middle-clicked();
     callback menu-opened();
     changed show-menu => { if (root.show-menu) { root.menu-opened(); } else { root.section-open = false; } }
@@ -76,7 +83,6 @@ export component Main inherits Window {
     in-out property <bool> bottom-shown;
     in-out property <bool> top-shown;
     in-out property <bool> side-shown;
-    in property <bool> hide-cursor;
     in property <float> preview-at: -1;
     in property <image> preview-image;
     in property <string> preview-time;
@@ -187,7 +193,7 @@ export component Main inherits Window {
                         }
                     }
                     pad := TouchArea {
-                        mouse-cursor: root.hide-cursor ? MouseCursor.none : root.vr && self.pressed ? MouseCursor.grabbing : MouseCursor.default;
+                        mouse-cursor: root.vr && self.pressed ? MouseCursor.grabbing : MouseCursor.default;
                         pointer-event(e) => {
                             if (e.kind == PointerEventKind.move) {
                                 root.mouse-active();
@@ -386,6 +392,35 @@ export component Main inherits Window {
                                     content-height: root.choices.length * 27px;
                                     for c[i] in root.choices: Row { y: i * 27px; height: 26px; width: parent.width; name: c.name; note: c.note; dotted: true; dot: c.on; clicked => { root.choose(i); } }
                                 }
+                            }
+                        }
+                    }
+                    // In the middle of an empty window, but out of the way of a film.
+                    if root.news-open: Rectangle {
+                        x: root.has-file ? parent.width - self.width - 16px : (parent.width - self.width) / 2;
+                        y: root.has-file ? 16px : max(16px, (parent.height - self.height) / 2);
+                        width: min(440px, parent.width - 32px);
+                        height: letter.preferred-height;
+                        border-radius: 16px;
+                        border-width: 1px;
+                        border-color: Look.line;
+                        background: Look.raised;
+                        accessible-role: groupbox;
+                        accessible-label: root.news.line;
+                        TouchArea { }
+                        letter := VerticalLayout {
+                            padding: 20px;
+                            spacing: 12px;
+                            Text { text: root.news.line; color: Look.ink; font-size: 22px; font-weight: 600; wrap: word-wrap; }
+                            Text { text: root.news.note; color: Look.soft; font-size: 15px; wrap: word-wrap; }
+                            if root.news.done >= 0: Progress { done: root.news.done; }
+                            if root.news.notes != "": Notes { text: root.news.notes; }
+                            Tick { text: Words.t("Don't show this again"); on: root.news-silent; toggled => { root.news-silent = !root.news-silent; root.news-quiet(root.news-silent); } }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                if root.news.button != "": Button { text: root.news.button; main: root.news.act != "stop"; clicked => { root.news-act(root.news.act); } }
+                                Rectangle { horizontal-stretch: 1; }
+                                Button { text: Words.t("Later"); clicked => { root.news-close(); } }
                             }
                         }
                     }

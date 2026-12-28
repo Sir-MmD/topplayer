@@ -175,6 +175,8 @@ pub const OPTIONS: &[Opt] = &[
     o("Files", "mpv.demuxer-max-bytes", "Read ahead", "Helps on slow networks", Pick(&[("50 MB", "50MiB"), ("150 MB", "150MiB"), ("500 MB", "500MiB"), ("1 GB", "1GiB")]), "150MiB"),
     o("Files", "mpv.ytdl-format", "Web video quality", "Needs yt-dlp", Pick(&[("Best", "bestvideo+bestaudio/best"), ("Up to 1080p", "bestvideo[height<=1080]+bestaudio/best"), ("Up to 720p", "bestvideo[height<=720]+bestaudio/best"), ("Sound only", "bestaudio/best")]), "bestvideo+bestaudio/best"),
     o("Files", "mpv.http-proxy", "Web proxy", "Such as http://host:port", Text, ""),
+
+    o("Updates", "update-check", "Look for updates", "Each time TopPlayer starts", Switch, "yes"),
 ];
 
 pub const EQ: [(&str, [f32; 10]); 7] = [
